@@ -1064,6 +1064,429 @@ class FirestoreService {
     });
   }
 
+  /// Normalizes a payment method string to one of 'Cash', 'UPI', or 'Bank Transfer'.
+  static String normalizePaymentMethod(String? method) {
+    final lower = (method ?? '').toLowerCase().trim();
+    if (lower.contains('bank')) return 'Bank Transfer';
+    if (lower.contains('cash')) return 'Cash';
+    if (lower.contains('upi')) return 'UPI';
+    return 'Cash';
+  }
+
+  /// Replaces any existing payment receipt records for [billId] with a fresh entry.
+  Future<void> _upsertPaymentRecordForBill({
+    required String billId,
+    required BillModel bill,
+    required double amount,
+    required String paymentMethod,
+    required DateTime paidDate,
+    required String receiptNo,
+    String? adminRemarks,
+    String? billTitleOverride,
+  }) async {
+    try {
+      final existing = await _paymentsRef.where('billId', isEqualTo: billId).get();
+      for (final doc in existing.docs) {
+        await doc.reference.delete().catchError((_) {});
+      }
+      await _paymentsRef.add({
+        'billId': billId,
+        'invoiceNo': bill.invoiceNo,
+        'receiptNo': receiptNo,
+        'studentId': bill.studentId,
+        'studentName': bill.studentName,
+        'building': bill.building,
+        'room': bill.room,
+        'billType': bill.billType,
+        'billingMonth': billTitleOverride ?? bill.billingMonth,
+        'amount': amount,
+        'paymentMode': paymentMethod,
+        'paymentMethod': paymentMethod,
+        'transactionRef': receiptNo,
+        'adminRemarks': adminRemarks ?? 'Marked as Paid by Admin',
+        'paidDate': paidDate.toIso8601String(),
+        'paidAt': Timestamp.fromDate(paidDate),
+      });
+    } catch (e) {
+      debugPrint("Error recording payment receipt: $e");
+    }
+  }
+
+  Future<void> _deletePaymentRecordsForBill(String billId) async {
+    try {
+      final existing = await _paymentsRef.where('billId', isEqualTo: billId).get();
+      for (final doc in existing.docs) {
+        await doc.reference.delete().catchError((_) {});
+      }
+    } catch (e) {
+      debugPrint("Error deleting payment records: $e");
+    }
+  }
+
+  /// Keeps the student's `installments` array (and securityDeposit if applicable) in sync when a bill is marked paid/unpaid or edited.
+  Future<void> _syncInstallmentOnStudentProfile({
+    required BillModel bill,
+    required String oldTitle,
+    String? newTitle,
+    DateTime? newDueDate,
+    double? newAmount,
+    required bool isPaid,
+    DateTime? paidDate,
+    String? paymentMethod,
+  }) async {
+    try {
+      final candidateIds = <String>{
+        if (bill.studentId.trim().isNotEmpty) bill.studentId.trim(),
+        if (bill.studentDocId != null && bill.studentDocId!.trim().isNotEmpty) bill.studentDocId!.trim(),
+      };
+      if (candidateIds.isEmpty) return;
+
+      final Set<String> docIdsToSync = {...candidateIds};
+      for (final cid in candidateIds) {
+        try {
+          final uDoc = await _usersRef.doc(cid).get();
+          if (uDoc.exists && uDoc.data() is Map) {
+            final d = uDoc.data() as Map<String, dynamic>;
+            final aUid = d['authUid']?.toString().trim();
+            if (aUid != null && aUid.isNotEmpty) docIdsToSync.add(aUid);
+            final sId = d['studentId']?.toString().trim();
+            if (sId != null && sId.isNotEmpty) docIdsToSync.add(sId);
+          }
+        } catch (_) {}
+      }
+
+      final matchKey = oldTitle.trim().toLowerCase();
+      final formattedDue = newDueDate != null
+          ? "${newDueDate.day.toString().padLeft(2, '0')}/${newDueDate.month.toString().padLeft(2, '0')}/${newDueDate.year}"
+          : null;
+
+      final formattedAmount = newAmount != null
+          ? (newAmount == newAmount.roundToDouble()
+              ? newAmount.toStringAsFixed(0)
+              : newAmount.toStringAsFixed(2))
+          : null;
+
+      for (final docId in docIdsToSync) {
+        try {
+          final doc = await _usersRef.doc(docId).get();
+          if (!doc.exists || doc.data() is! Map) continue;
+          final data = doc.data() as Map<String, dynamic>;
+          final Map<String, dynamic> profileUpdates = {};
+
+          final rawInsts = data['installments'];
+          if (rawInsts is List && rawInsts.isNotEmpty) {
+            bool changed = false;
+            final updatedInsts = rawInsts.map((item) {
+              final m = Map<String, dynamic>.from(item as Map);
+              final title = (m['title'] ?? '').toString().trim().toLowerCase();
+              if (matchKey.isNotEmpty && title == matchKey) {
+                changed = true;
+                if (newTitle != null && newTitle.trim().isNotEmpty) {
+                  m['title'] = newTitle.trim();
+                }
+                if (formattedDue != null) {
+                  m['dueDate'] = formattedDue;
+                }
+                if (formattedAmount != null) {
+                  m['amount'] = formattedAmount;
+                }
+                m['isPaid'] = isPaid ? 'true' : 'false';
+                if (isPaid) {
+                  if (paidDate != null) m['paidDate'] = paidDate.toIso8601String();
+                  if (paymentMethod != null) m['paymentMethod'] = paymentMethod;
+                } else {
+                  m.remove('paidDate');
+                  m.remove('paymentMethod');
+                }
+              }
+              return m;
+            }).toList();
+
+            if (changed) {
+              profileUpdates['installments'] = updatedInsts;
+            }
+          }
+
+          if (bill.isSecurityDeposit && formattedAmount != null) {
+            profileUpdates['securityDeposit'] = formattedAmount;
+          }
+
+          if (profileUpdates.isNotEmpty) {
+            profileUpdates['updatedAt'] = FieldValue.serverTimestamp();
+            await _usersRef.doc(docId).update(profileUpdates);
+          }
+        } catch (e) {
+          debugPrint("Error syncing installment on users/$docId: $e");
+        }
+      }
+    } catch (e) {
+      debugPrint("_syncInstallmentOnStudentProfile error: $e");
+    }
+  }
+
+  /// Admin marks a bill as Paid via checkbox (with selected paidDate & paymentMethod: Cash, UPI, or Bank Transfer).
+  Future<String> markBillAsPaid({
+    required String billId,
+    required DateTime paidDate,
+    required String paymentMethod,
+    String? adminRemarks,
+    bool notifyStudent = true,
+  }) async {
+    final doc = await _billsRef.doc(billId).get();
+    if (!doc.exists) return '';
+    final b = BillModel.fromFirestore(doc);
+    final normalizedMethod = normalizePaymentMethod(paymentMethod);
+    final totalDue = b.totalPayable;
+
+    final String assignedReceiptNo = (b.receiptNo != null && b.receiptNo!.trim().isNotEmpty)
+        ? b.receiptNo!.trim()
+        : await generateUniqueReceiptNumber();
+
+    final updatePayload = <String, dynamic>{
+      'paidAmount': totalDue,
+      'defaulterAmount': b.defaulterAmount,
+      'balance': 0.0,
+      'isPaid': true,
+      'status': 'Paid',
+      'paymentStatus': 'Paid',
+      'paymentMethod': normalizedMethod,
+      'paymentMode': normalizedMethod,
+      'paidDate': paidDate.toIso8601String(),
+      'adminRemarks': adminRemarks ?? 'Collected via $normalizedMethod',
+      'receiptNo': assignedReceiptNo,
+      'receiptIssuedAt': Timestamp.fromDate(paidDate),
+      'rejectionDismissed': false,
+      'rejectedPaymentDismissed': false,
+      'updatedAt': FieldValue.serverTimestamp(),
+    };
+
+    if (b.isSecurityDeposit) {
+      updatePayload['securityDepositStatus'] = 'held';
+    }
+
+    await _billsRef.doc(billId).update(updatePayload);
+
+    await _upsertPaymentRecordForBill(
+      billId: billId,
+      bill: b,
+      amount: totalDue,
+      paymentMethod: normalizedMethod,
+      paidDate: paidDate,
+      receiptNo: assignedReceiptNo,
+      adminRemarks: adminRemarks,
+    );
+
+    await _syncInstallmentOnStudentProfile(
+      bill: b,
+      oldTitle: b.billingMonth,
+      isPaid: true,
+      paidDate: paidDate,
+      paymentMethod: normalizedMethod,
+    );
+
+    if (notifyStudent) {
+      try {
+        final billTitle = b.billingMonth.isNotEmpty ? b.billingMonth : b.billType;
+        await sendStudentNotification(
+          studentId: b.studentId,
+          studentName: b.studentName,
+          title: "Fee Payment Recorded! 🎉",
+          message:
+              "Your payment of ₹${totalDue.toStringAsFixed(0)} for $billTitle has been marked as Paid via $normalizedMethod. Official Receipt #$assignedReceiptNo has been issued.",
+          category: "Payment",
+          targetBuilding: b.building,
+          targetRoom: b.room,
+          metadata: {
+            'billId': billId,
+            'invoiceNo': b.invoiceNo,
+            'receiptNo': assignedReceiptNo,
+            'status': 'Paid',
+            'amount': totalDue,
+            'paymentMethod': normalizedMethod,
+            'paidDate': paidDate.toIso8601String(),
+          },
+        );
+      } catch (e) {
+        debugPrint("Error sending fee payment notification: $e");
+      }
+    }
+
+    return assignedReceiptNo;
+  }
+
+  /// Admin unchecks a bill to mark it back as Unpaid.
+  Future<void> markBillAsUnpaid(String billId) async {
+    final doc = await _billsRef.doc(billId).get();
+    if (!doc.exists) return;
+    final b = BillModel.fromFirestore(doc);
+
+    await _billsRef.doc(billId).update({
+      'paidAmount': 0.0,
+      'defaulterAmount': 0.0,
+      'penalty': 0.0,
+      'penaltyEdited': false,
+      'balance': b.amount,
+      'isPaid': false,
+      'status': 'Pending',
+      'paymentStatus': 'Unpaid',
+      'paidDate': FieldValue.delete(),
+      'paymentMethod': FieldValue.delete(),
+      'paymentMode': FieldValue.delete(),
+      'transactionRef': FieldValue.delete(),
+      'utrNumber': FieldValue.delete(),
+      'proofUrl': FieldValue.delete(),
+      'receiptUrl': FieldValue.delete(),
+      'receiptNo': FieldValue.delete(),
+      'receiptIssuedAt': FieldValue.delete(),
+      'adminRemarks': FieldValue.delete(),
+      'securityDepositStatus': FieldValue.delete(),
+      'returnedAt': FieldValue.delete(),
+      'refundMode': FieldValue.delete(),
+      'refundRef': FieldValue.delete(),
+      'refundRemarks': FieldValue.delete(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+
+    await _deletePaymentRecordsForBill(billId);
+
+    await _syncInstallmentOnStudentProfile(
+      bill: b,
+      oldTitle: b.billingMonth,
+      isPaid: false,
+    );
+  }
+
+  /// Edits editable bill fields:
+  /// 1. Name of the bill (`billingMonth`)
+  /// 2. Base bill amount (`amount`) & Penalty/Fine amount (`defaulterAmount`)
+  /// 3. Due date (`dueDate`)
+  /// 4. Payment method (`paymentMethod`: Cash, UPI, Bank Transfer)
+  /// 5. Paid/Unpaid status (`isPaid`) and optional `paidDate`
+  Future<void> updateBillDetails({
+    required String billId,
+    required String billName,
+    double? amount,
+    double? penaltyAmount,
+    bool? isPenaltyEdited,
+    required DateTime dueDate,
+    required bool isPaid,
+    String? paymentMethod,
+    DateTime? paidDate,
+  }) async {
+    final doc = await _billsRef.doc(billId).get();
+    if (!doc.exists) return;
+    final b = BillModel.fromFirestore(doc);
+    final oldName = b.billingMonth;
+    final trimmedName = billName.trim();
+    final double effectiveAmount = (amount != null && amount > 0) ? amount : b.amount;
+    final bool nextPenaltyEdited = isPenaltyEdited ?? b.isPenaltyEdited;
+    final double effectivePenalty = nextPenaltyEdited
+        ? ((penaltyAmount != null && penaltyAmount >= 0) ? penaltyAmount : b.defaulterAmount)
+        : (isPaid
+            ? ((penaltyAmount != null && penaltyAmount >= 0) ? penaltyAmount : b.defaulterAmount)
+            : BillModel.calculateDefaulterFee(BillModel.daysOverdueFor(dueDate)));
+    final double totalDue = effectiveAmount + effectivePenalty;
+
+    final updatePayload = <String, dynamic>{
+      'billingMonth': trimmedName,
+      'amount': effectiveAmount,
+      'defaulterAmount': effectivePenalty,
+      'penalty': effectivePenalty,
+      'penaltyEdited': nextPenaltyEdited,
+      'dueDate': Timestamp.fromDate(dueDate),
+      'updatedAt': FieldValue.serverTimestamp(),
+    };
+
+    if (isPaid) {
+      final effectiveMethod = normalizePaymentMethod(
+        (paymentMethod != null && paymentMethod.trim().isNotEmpty)
+            ? paymentMethod
+            : b.paymentMethod,
+      );
+      final effectivePaidDate = paidDate ??
+          (b.paidDate != null ? DateTime.tryParse(b.paidDate!) : null) ??
+          DateTime.now();
+
+      final assignedReceiptNo = (b.receiptNo != null && b.receiptNo!.trim().isNotEmpty)
+          ? b.receiptNo!.trim()
+          : await generateUniqueReceiptNumber();
+
+      updatePayload.addAll({
+        'paidAmount': totalDue,
+        'balance': 0.0,
+        'isPaid': true,
+        'status': b.isDepositReturned ? 'Returned' : 'Paid',
+        'paymentStatus': b.isDepositReturned ? 'Deposit Returned' : 'Paid',
+        'paymentMethod': effectiveMethod,
+        'paymentMode': effectiveMethod,
+        'paidDate': effectivePaidDate.toIso8601String(),
+        'receiptNo': assignedReceiptNo,
+        'receiptIssuedAt': Timestamp.fromDate(effectivePaidDate),
+      });
+      if (b.isSecurityDeposit && !b.isDepositReturned) {
+        updatePayload['securityDepositStatus'] = 'held';
+      }
+
+      await _billsRef.doc(billId).update(updatePayload);
+
+      await _upsertPaymentRecordForBill(
+        billId: billId,
+        bill: b,
+        amount: totalDue,
+        paymentMethod: effectiveMethod,
+        paidDate: effectivePaidDate,
+        receiptNo: assignedReceiptNo,
+        billTitleOverride: trimmedName,
+      );
+
+      await _syncInstallmentOnStudentProfile(
+        bill: b,
+        oldTitle: oldName,
+        newTitle: trimmedName,
+        newDueDate: dueDate,
+        newAmount: effectiveAmount,
+        isPaid: true,
+        paidDate: effectivePaidDate,
+        paymentMethod: effectiveMethod,
+      );
+    } else {
+      updatePayload.addAll({
+        'paidAmount': 0.0,
+        'balance': totalDue,
+        'isPaid': false,
+        'status': 'Pending',
+        'paymentStatus': 'Unpaid',
+        'paidDate': FieldValue.delete(),
+        'paymentMethod': FieldValue.delete(),
+        'paymentMode': FieldValue.delete(),
+        'transactionRef': FieldValue.delete(),
+        'utrNumber': FieldValue.delete(),
+        'proofUrl': FieldValue.delete(),
+        'receiptUrl': FieldValue.delete(),
+        'receiptNo': FieldValue.delete(),
+        'receiptIssuedAt': FieldValue.delete(),
+        'adminRemarks': FieldValue.delete(),
+        'securityDepositStatus': FieldValue.delete(),
+        'returnedAt': FieldValue.delete(),
+        'refundMode': FieldValue.delete(),
+        'refundRef': FieldValue.delete(),
+        'refundRemarks': FieldValue.delete(),
+      });
+
+      await _billsRef.doc(billId).update(updatePayload);
+      await _deletePaymentRecordsForBill(billId);
+
+      await _syncInstallmentOnStudentProfile(
+        bill: b,
+        oldTitle: oldName,
+        newTitle: trimmedName,
+        newDueDate: dueDate,
+        newAmount: effectiveAmount,
+        isPaid: false,
+      );
+    }
+  }
+
   Future<void> recordPayment({
     required String billId,
     required double paymentAmount,

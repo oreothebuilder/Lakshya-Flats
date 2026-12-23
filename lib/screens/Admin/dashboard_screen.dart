@@ -420,11 +420,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 builder: (context, billsSnapshot) {
                   final bills = billsSnapshot.data ?? [];
                   final unpaidBills = bills.where((b) => !b.isPaid).toList();
-                  final double totalPending = unpaidBills.fold(0.0, (sum, b) => sum + b.amount);
+                  final double totalPending = unpaidBills.fold(0.0, (sum, b) => sum + b.balance);
                   final int pendingPaymentsCount = unpaidBills.length;
-                  final now = DateTime.now();
                   final defaultersCount = unpaidBills
-                      .where((b) => b.dueDate.isBefore(now))
+                      .where((b) => b.isDefaulter)
                       .map((b) => b.studentId)
                       .where((id) => id.isNotEmpty)
                       .toSet()

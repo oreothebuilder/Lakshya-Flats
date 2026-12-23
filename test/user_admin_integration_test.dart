@@ -3,71 +3,61 @@ import 'package:lakshya_residency/models/bill_model.dart';
 import 'package:lakshya_residency/models/mess_menu_model.dart';
 import 'package:lakshya_residency/models/user_role_model.dart';
 import 'package:lakshya_residency/models/student_profile_model.dart';
+import 'package:lakshya_residency/services/firestore_service.dart';
 
 void main() {
-  group('BillModel Integration & Verification Tests', () {
-    test('BillModel accurately detects pending verification via status string', () {
+  group('BillModel Integration & Checkbox Collection Tests', () {
+    test('BillModel accurately detects upcoming pending bill when due date is in the future', () {
       final bill = BillModel(
         id: 'bill_001',
         studentId: 'stud_123',
         studentName: 'Rahul Sharma',
         building: 'Lakshya',
         room: '204',
-        billType: 'Hostel bill & security deposit',
+        billType: 'Hostel Fees',
+        billingMonth: 'First Installment',
         amount: 15000,
         paidAmount: 0,
-        status: 'Pending Verification',
+        status: 'Pending',
         dueDate: DateTime.now().add(const Duration(days: 5)),
         invoiceNo: 'INV-2026-001',
       );
 
-      expect(bill.isPendingVerification, isTrue);
-      expect(bill.computedStatus, 'Pending Verification');
+      expect(bill.isPendingOnly, isTrue);
+      expect(bill.isDefaulter, isFalse);
       expect(bill.isPaid, isFalse);
+      expect(bill.computedStatus, 'Pending');
+      expect(bill.displayName, 'First Installment');
     });
 
-    test('BillModel detects pending verification when UTR reference is provided', () {
-      final bill = BillModel(
-        id: 'bill_002',
-        studentId: 'stud_124',
-        studentName: 'Pooja Verma',
-        building: 'Shivalya',
-        room: '102',
-        billType: 'Utility bills',
-        amount: 2500,
-        paidAmount: 0,
-        status: 'Pending Verification',
-        paymentStatus: 'Pending Verification',
-        dueDate: DateTime.now().add(const Duration(days: 2)),
-        invoiceNo: 'INV-2026-002',
-        transactionRef: '123456789012',
-        paymentMethod: 'UPI / QR Code',
-      );
-
-      expect(bill.isPendingVerification, isTrue);
-      expect(bill.utrNumber, '123456789012');
-      expect(bill.computedStatus, 'Pending Verification');
+    test('FirestoreService.normalizePaymentMethod supports only Cash, UPI, and Bank Transfer', () {
+      expect(FirestoreService.normalizePaymentMethod('Cash'), 'Cash');
+      expect(FirestoreService.normalizePaymentMethod('UPI'), 'UPI');
+      expect(FirestoreService.normalizePaymentMethod('UPI / QR Code'), 'UPI');
+      expect(FirestoreService.normalizePaymentMethod('Bank Transfer'), 'Bank Transfer');
+      expect(FirestoreService.normalizePaymentMethod('Bank transfer'), 'Bank Transfer');
     });
 
-    test('BillModel prioritizes Paid status over pending verification once cleared', () {
+    test('BillModel reflects Paid state once marked as paid and clears defaulter flag', () {
       final bill = BillModel(
         id: 'bill_003',
         studentId: 'stud_125',
         studentName: 'Amit Patel',
         building: 'Ishaan',
         room: '305',
-        billType: 'Hostel bill & security deposit',
+        billType: 'Hostel Fees',
+        billingMonth: 'Second Installment',
         amount: 10000,
         paidAmount: 10000,
         status: 'Paid',
         dueDate: DateTime.now().subtract(const Duration(days: 2)),
         invoiceNo: 'INV-2026-003',
-        transactionRef: '987654321098',
-        paymentMethod: 'UPI / QR Code',
-        paidDate: '08 Sep 2026',
+        paymentMethod: 'UPI',
+        paidDate: '2026-12-20T00:00:00.000',
       );
 
       expect(bill.isPaid, isTrue);
+      expect(bill.isDefaulter, isFalse);
       expect(bill.isPendingVerification, isFalse);
       expect(bill.computedStatus, 'Paid');
       expect(bill.balance, 0.0);
@@ -80,7 +70,8 @@ void main() {
         studentName: 'Karan Mehra',
         building: 'Univ homes',
         room: '101',
-        billType: 'Utility bills',
+        billType: 'Utility Bill',
+        billingMonth: 'Electricity Bill',
         amount: 3000,
         paidAmount: 0,
         status: 'Pending',
@@ -91,6 +82,15 @@ void main() {
       expect(bill.isDefaulter, isTrue);
       expect(bill.computedStatus, 'Defaulter');
       expect(bill.daysOverdue, greaterThanOrEqualTo(3));
+
+      // Editing due date to the future clears defaulter status
+      final rescheduled = bill.copyWith(
+        billingMonth: 'Updated Electricity Bill',
+        dueDate: DateTime.now().add(const Duration(days: 5)),
+      );
+      expect(rescheduled.displayName, 'Updated Electricity Bill');
+      expect(rescheduled.isDefaulter, isFalse);
+      expect(rescheduled.computedStatus, 'Pending');
     });
   });
 

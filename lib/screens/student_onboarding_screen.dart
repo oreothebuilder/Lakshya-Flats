@@ -17,6 +17,7 @@ import '../widgets/document_viewer_modal.dart';
 import '../services/agreement_pdf_service.dart';
 import '../widgets/rental_agreement_dialog.dart';
 import '../widgets/app_toast.dart';
+import '../widgets/bill_payment_dialogs.dart';
 import 'Admin/dashboard_screen.dart';
 import '../services/academic_year_service.dart';
 
@@ -151,6 +152,10 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
 
   // Step 4 Emergency Contact & Preferences State
   final List<Map<String, String>> _installments = [];
+  DateTime _depositDueDate = DateTime.now();
+  bool _isDepositPaid = false;
+  DateTime? _depositPaidDate;
+  String? _depositPaymentMethod;
   final TextEditingController _guardianNameController = TextEditingController();
   String _guardianRelationship = "Father";
   final TextEditingController _guardianPhoneController = TextEditingController();
@@ -375,6 +380,7 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
             "title": title,
             "amount": "$monthlyRent",
             "dueDate": "$dayStr/$monthStr/${instDate.year}",
+            "isPaid": "false",
           });
         }
       } else {
@@ -403,6 +409,7 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
             "title": title,
             "amount": "$currentInst",
             "dueDate": "$dayStr/$monthStr/${instDate.year}",
+            "isPaid": "false",
           });
         }
       }
@@ -417,13 +424,16 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
 
       for (int i = 1; i <= count; i++) {
         int currentInst = (i == 1) ? (instAmount + remainder) : instAmount;
-        final instDate = DateTime(now.year, now.month + (i - 1) * stepMonths, 10);
+        final instDate = (i == 1)
+            ? now
+            : DateTime(now.year, now.month + (i - 1) * stepMonths, 10);
         final dayStr = instDate.day.toString().padLeft(2, '0');
         final monthStr = instDate.month.toString().padLeft(2, '0');
         _installments.add(<String, String>{
           "title": "Installment $i",
           "amount": "$currentInst",
           "dueDate": "$dayStr/$monthStr/${instDate.year}",
+          "isPaid": "false",
         });
       }
     }
@@ -977,7 +987,10 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
             ? "${(int.tryParse(_wholeYearTotalController.text.replaceAll(',', '').replaceAll('₹', '').trim()) ?? 100000) ~/ _calculateLeaseMonths()}"
             : _monthlyRentController.text.trim(),
         'totalRent': _wholeYearTotalController.text.trim(),
-        'securityDeposit': _securityDepositController.text.trim(),
+        'securityDeposit': (_selectedPlan == "Rent Only"
+                ? _securityDepositController.text
+                : _premiumDepositController.text)
+            .trim(),
         'guardianName': _guardianNameController.text.trim(),
         'guardianPhone': _guardianPhoneController.text.trim(),
         'guardianRelationship': _guardianRelationship,
@@ -1003,10 +1016,13 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
 
       // 2. Auto-issue initial bills to Firestore
       // 2A. Security Deposit bill (if applicable)
-      final depositAmount = double.tryParse(_securityDepositController.text.replaceAll(',', '').replaceAll('₹', '').trim()) ?? 0.0;
+      final depositStr = _selectedPlan == "Rent Only"
+          ? _securityDepositController.text
+          : _premiumDepositController.text;
+      final depositAmount = double.tryParse(depositStr.replaceAll(',', '').replaceAll('₹', '').trim()) ?? 0.0;
       if (depositAmount > 0) {
         try {
-          await FirestoreService().issueBill({
+          final depRef = await FirestoreService().issueBill({
             'studentId': studentId,
             'studentName': fullName,
             'phone': phone,
@@ -1016,11 +1032,19 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
             'billType': 'Security Deposit',
             'amount': depositAmount,
             'paidAmount': 0.0,
-            'dueDate': Timestamp.fromDate(DateTime.now().add(const Duration(days: 7))),
+            'dueDate': Timestamp.fromDate(_depositDueDate),
             'status': 'Pending',
             'invoiceNo': 'INV-DEP-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
             'billingMonth': 'Security Deposit',
           });
+          if (_isDepositPaid) {
+            await FirestoreService().markBillAsPaid(
+              billId: depRef.id,
+              paidDate: _depositPaidDate ?? DateTime.now(),
+              paymentMethod: _depositPaymentMethod ?? 'Cash',
+              notifyStudent: false,
+            );
+          }
         } catch (billErr) {
           debugPrint("Initial deposit bill error: $billErr");
         }
@@ -1053,7 +1077,7 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
           if (amount > 0) {
             try {
               final invSuffix = (DateTime.now().millisecondsSinceEpoch + i + 10).toString().substring(7);
-              await FirestoreService().issueBill({
+              final instRef = await FirestoreService().issueBill({
                 'studentId': studentId,
                 'studentName': fullName,
                 'phone': phone,
@@ -1068,6 +1092,17 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
                 'invoiceNo': 'INV-INST-$invSuffix',
                 'billingMonth': title,
               });
+              if (inst['isPaid'] == 'true') {
+                final parsedPaidDate = inst['paidDate'] != null
+                    ? DateTime.tryParse(inst['paidDate']!)
+                    : null;
+                await FirestoreService().markBillAsPaid(
+                  billId: instRef.id,
+                  paidDate: parsedPaidDate ?? DateTime.now(),
+                  paymentMethod: inst['paymentMethod'] ?? 'Cash',
+                  notifyStudent: false,
+                );
+              }
             } catch (billErr) {
               debugPrint("Installment bill error ($title): $billErr");
             }
@@ -1684,6 +1719,10 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
       'guardianPhone': _guardianPhoneController.text,
       'guardianRelationship': _guardianRelationship,
       'dietaryPreference': _dietaryPreference,
+      'installments': _installments,
+      'isDepositPaid': _isDepositPaid,
+      'depositPaidDate': _depositPaidDate?.toIso8601String(),
+      'depositPaymentMethod': _depositPaymentMethod,
       'profilePhotoUrl': _profilePhotoUrl,
       'profilePhotoUploaded': _profilePhotoUploaded,
       'collegeIdUrl': _collegeIdUrl,
@@ -1766,6 +1805,19 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
       _guardianPhoneController.text = draft['guardianPhone'] ?? "";
       _guardianRelationship = draft['guardianRelationship'] ?? "Father";
       _dietaryPreference = draft['dietaryPreference'] ?? "Vegetarian";
+      _isDepositPaid = draft['isDepositPaid'] == true;
+      _depositPaidDate = draft['depositPaidDate'] != null
+          ? DateTime.tryParse(draft['depositPaidDate'].toString())
+          : null;
+      _depositPaymentMethod = draft['depositPaymentMethod']?.toString();
+      final savedInsts = draft['installments'];
+      if (savedInsts is List && savedInsts.isNotEmpty) {
+        _installments
+          ..clear()
+          ..addAll(savedInsts.map((e) => Map<String, String>.from(
+                (e as Map).map((k, v) => MapEntry(k.toString(), v?.toString() ?? '')),
+              )));
+      }
       _profilePhotoBytes = null;
       _profilePhotoUrl = draft['profilePhotoUrl'];
       _profilePhotoUploaded = draft['profilePhotoUploaded'] ?? (_profilePhotoUrl != null && _profilePhotoUrl!.isNotEmpty);
@@ -1778,7 +1830,9 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
       _currentStep = draft['savedStep'] ?? 1;
     });
 
-    _generateInstallmentsFromStep3();
+    if (draft['installments'] is! List || (draft['installments'] as List).isEmpty) {
+      _generateInstallmentsFromStep3();
+    }
     _showSnackbar("Resumed draft for ${draft['displayName'] ?? 'Resident'}");
   }
 
@@ -1841,6 +1895,10 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
     ]);
     _attachedNotes.clear();
     _finalNotesController.clear();
+    _isDepositPaid = false;
+    _depositPaidDate = null;
+    _depositPaymentMethod = null;
+    _generateInstallmentsFromStep3();
   }
 
   @override
@@ -3761,9 +3819,10 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
   // STEP 4 OF 5: EMERGENCY CONTACT & PREFERENCES (DYNAMIC INSTALLMENTS)
   // ==========================================
   Widget _buildStep4View() {
-    final String secDepositVal = _selectedPlan == "Rent Only"
-        ? _securityDepositController.text
-        : _premiumDepositController.text;
+    final TextEditingController depositController = _selectedPlan == "Rent Only"
+        ? _securityDepositController
+        : _premiumDepositController;
+    final String secDepositVal = depositController.text;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -3850,39 +3909,84 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFFFBEB),
+                  color: _isDepositPaid ? const Color(0xFFF0FDF4) : const Color(0xFFFFFBEB),
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFFFDE68A), width: 1.5),
+                  border: Border.all(
+                    color: _isDepositPaid ? const Color(0xFF86EFAC) : const Color(0xFFFDE68A),
+                    width: 1.5,
+                  ),
                 ),
                 child: Column(
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.shield_outlined, color: Color(0xFFD97706), size: 18),
+                        Icon(
+                          Icons.shield_outlined,
+                          color: _isDepositPaid ? const Color(0xFF16A34A) : const Color(0xFFD97706),
+                          size: 18,
+                        ),
                         const SizedBox(width: 8),
-                        Text(
-                          "Security Deposit",
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w800,
-                            color: const Color(0xFF92400E),
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  "Security Deposit",
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: _isDepositPaid ? const Color(0xFF14532D) : const Color(0xFF92400E),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: _isDepositPaid ? const Color(0xFFDCFCE7) : const Color(0xFFFEF3C7),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  "One-time",
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: _isDepositPaid ? const Color(0xFF15803D) : const Color(0xFFB45309),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFEF3C7),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            "One-time",
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: const Color(0xFFB45309),
-                            ),
-                          ),
+                        BillPaymentDialogs.buildPaidCheckboxControl(
+                          isPaid: _isDepositPaid,
+                          onTap: () async {
+                            if (_isDepositPaid) {
+                              setState(() {
+                                _isDepositPaid = false;
+                                _depositPaidDate = null;
+                                _depositPaymentMethod = null;
+                              });
+                              _showSnackbar("Security Deposit marked as Unpaid.");
+                            } else {
+                              final depAmt = double.tryParse(secDepositVal.replaceAll(',', '').replaceAll('₹', '').trim()) ?? 0.0;
+                              final res = await BillPaymentDialogs.showMarkAsPaidDialog(
+                                context,
+                                billTitle: "Security Deposit",
+                                amount: depAmt,
+                              );
+                              if (res != null && mounted) {
+                                setState(() {
+                                  _isDepositPaid = true;
+                                  _depositPaidDate = res.paidDate;
+                                  _depositPaymentMethod = res.paymentMethod;
+                                });
+                                _showSnackbar("Security Deposit marked as Paid via ${res.paymentMethod}!");
+                              }
+                            }
+                          },
                         ),
                       ],
                     ),
@@ -3894,29 +3998,42 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                "Deposit Amount",
+                                "Deposit Amount (₹)",
                                 style: GoogleFonts.plusJakartaSans(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w600,
-                                  color: const Color(0xFF92400E),
+                                  color: _isDepositPaid ? const Color(0xFF15803D) : const Color(0xFF92400E),
                                 ),
                               ),
                               const SizedBox(height: 4),
-                              Container(
-                                height: 44,
-                                padding: const EdgeInsets.symmetric(horizontal: 12),
-                                alignment: Alignment.centerLeft,
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(color: const Color(0xFFFCD34D)),
+                              TextFormField(
+                                controller: depositController,
+                                keyboardType: TextInputType.number,
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                  color: const Color(0xFF0F172A),
                                 ),
-                                child: Text(
-                                  "₹ $secDepositVal",
-                                  style: GoogleFonts.plusJakartaSans(
+                                decoration: InputDecoration(
+                                  prefixText: "₹ ",
+                                  prefixStyle: GoogleFonts.plusJakartaSans(
                                     fontSize: 14,
                                     fontWeight: FontWeight.w800,
-                                    color: const Color(0xFF0F172A),
+                                    color: _isDepositPaid ? const Color(0xFF15803D) : const Color(0xFF92400E),
+                                  ),
+                                  hintText: "5000",
+                                  filled: true,
+                                  fillColor: Colors.white,
+                                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                    borderSide: BorderSide(
+                                      color: _isDepositPaid ? const Color(0xFF86EFAC) : const Color(0xFFFCD34D),
+                                    ),
+                                  ),
+                                  focusedBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                    borderSide: const BorderSide(color: Color(0xFF0056D2), width: 1.5),
                                   ),
                                 ),
                               ),
@@ -3929,29 +4046,57 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                "Due Timeline",
+                                "Due Date",
                                 style: GoogleFonts.plusJakartaSans(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w600,
-                                  color: const Color(0xFF92400E),
+                                  color: _isDepositPaid ? const Color(0xFF15803D) : const Color(0xFF92400E),
                                 ),
                               ),
                               const SizedBox(height: 4),
-                              Container(
-                                height: 44,
-                                padding: const EdgeInsets.symmetric(horizontal: 10),
-                                alignment: Alignment.centerLeft,
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(color: const Color(0xFFFCD34D)),
-                                ),
-                                child: Text(
-                                  "At Move-In",
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    color: const Color(0xFF0F172A),
+                              GestureDetector(
+                                onTap: () async {
+                                  final picked = await showDatePicker(
+                                    context: context,
+                                    initialDate: _depositDueDate,
+                                    firstDate: DateTime(2020),
+                                    lastDate: DateTime(2035),
+                                  );
+                                  if (picked != null && mounted) {
+                                    setState(() => _depositDueDate = picked);
+                                  }
+                                },
+                                child: Container(
+                                  height: 44,
+                                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                                  alignment: Alignment.centerLeft,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: _isDepositPaid ? const Color(0xFF86EFAC) : const Color(0xFFFCD34D),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          _formatDateDDMMYYYY(_depositDueDate),
+                                          overflow: TextOverflow.ellipsis,
+                                          style: GoogleFonts.plusJakartaSans(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                            color: const Color(0xFF0F172A),
+                                          ),
+                                        ),
+                                      ),
+                                      Icon(
+                                        Icons.calendar_today_rounded,
+                                        size: 14,
+                                        color: _isDepositPaid ? const Color(0xFF15803D) : const Color(0xFF92400E),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ),
@@ -3960,6 +4105,60 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
                         ),
                       ],
                     ),
+                    if (_isDepositPaid && _depositPaidDate != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0xFFBBF7D0)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.verified_rounded, size: 15, color: Color(0xFF16A34A)),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                "Paid on ${BillPaymentDialogs.formatDate(_depositPaidDate!)} via ${_depositPaymentMethod ?? 'Cash'}",
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: const Color(0xFF15803D),
+                                ),
+                              ),
+                            ),
+                            InkWell(
+                              onTap: () async {
+                                final depAmt = double.tryParse(secDepositVal.replaceAll(',', '').replaceAll('₹', '').trim()) ?? 0.0;
+                                final res = await BillPaymentDialogs.showMarkAsPaidDialog(
+                                  context,
+                                  billTitle: "Security Deposit",
+                                  amount: depAmt,
+                                  initialPaidDate: _depositPaidDate,
+                                  initialPaymentMethod: _depositPaymentMethod,
+                                );
+                                if (res != null && mounted) {
+                                  setState(() {
+                                    _depositPaidDate = res.paidDate;
+                                    _depositPaymentMethod = res.paymentMethod;
+                                  });
+                                }
+                              },
+                              child: Text(
+                                "Edit",
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: const Color(0xFF0056D2),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -3973,18 +4172,31 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
                 separatorBuilder: (context, index) => const SizedBox(height: 10),
                 itemBuilder: (context, index) {
                   final item = _installments[index];
+                  final bool isInstPaid = item['isPaid'] == 'true';
+                  final DateTime? instPaidDate = item['paidDate'] != null
+                      ? DateTime.tryParse(item['paidDate']!)
+                      : null;
+                  final String? instMethod = item['paymentMethod'];
+
                   return Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: isInstPaid ? const Color(0xFFF0FDF4) : Colors.white,
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                      border: Border.all(
+                        color: isInstPaid ? const Color(0xFF86EFAC) : const Color(0xFFE2E8F0),
+                        width: isInstPaid ? 1.4 : 1,
+                      ),
                     ),
                     child: Column(
                       children: [
                         Row(
                           children: [
-                            const Icon(Icons.receipt_long_rounded, color: Color(0xFF0056D2), size: 18),
+                            Icon(
+                              Icons.receipt_long_rounded,
+                              color: isInstPaid ? const Color(0xFF16A34A) : const Color(0xFF0056D2),
+                              size: 18,
+                            ),
                             const SizedBox(width: 8),
                             Expanded(
                               child: GestureDetector(
@@ -4008,8 +4220,39 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
                                 ),
                               ),
                             ),
+                            const SizedBox(width: 6),
+                            BillPaymentDialogs.buildPaidCheckboxControl(
+                              isPaid: isInstPaid,
+                              onTap: () async {
+                                if (isInstPaid) {
+                                  setState(() {
+                                    item['isPaid'] = 'false';
+                                    item.remove('paidDate');
+                                    item.remove('paymentMethod');
+                                  });
+                                  _showSnackbar("${item['title'] ?? 'Installment'} marked as Unpaid.");
+                                } else {
+                                  final instAmt = double.tryParse((item['amount'] ?? '0').replaceAll(',', '').replaceAll('₹', '').trim()) ?? 0.0;
+                                  final res = await BillPaymentDialogs.showMarkAsPaidDialog(
+                                    context,
+                                    billTitle: item['title'] ?? "Installment ${index + 1}",
+                                    amount: instAmt,
+                                  );
+                                  if (res != null && mounted) {
+                                    setState(() {
+                                      item['isPaid'] = 'true';
+                                      item['paidDate'] = res.paidDate.toIso8601String();
+                                      item['paymentMethod'] = res.paymentMethod;
+                                    });
+                                    _showSnackbar("${item['title'] ?? 'Installment'} marked as Paid via ${res.paymentMethod}!");
+                                  }
+                                }
+                              },
+                            ),
                             IconButton(
                               icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 18),
+                              padding: const EdgeInsets.only(left: 4),
+                              constraints: const BoxConstraints(),
                               onPressed: () {
                                 setState(() {
                                   _installments.removeAt(index);
@@ -4019,7 +4262,7 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 8),
                         Row(
                           children: [
                             Expanded(
@@ -4036,6 +4279,7 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
                                   ),
                                   const SizedBox(height: 4),
                                   TextFormField(
+                                    key: ValueKey('inst_amt_${index}_${item['title']}'),
                                     initialValue: item['amount'],
                                     keyboardType: TextInputType.number,
                                     style: GoogleFonts.plusJakartaSans(fontSize: 13.5, fontWeight: FontWeight.w700),
@@ -4095,6 +4339,60 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
                             ),
                           ],
                         ),
+                        if (isInstPaid && instPaidDate != null) ...[
+                          const SizedBox(height: 10),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: const Color(0xFFBBF7D0)),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.verified_rounded, size: 15, color: Color(0xFF16A34A)),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    "Paid on ${BillPaymentDialogs.formatDate(instPaidDate)} via ${instMethod ?? 'Cash'}",
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: const Color(0xFF15803D),
+                                    ),
+                                  ),
+                                ),
+                                InkWell(
+                                  onTap: () async {
+                                    final instAmt = double.tryParse((item['amount'] ?? '0').replaceAll(',', '').replaceAll('₹', '').trim()) ?? 0.0;
+                                    final res = await BillPaymentDialogs.showMarkAsPaidDialog(
+                                      context,
+                                      billTitle: item['title'] ?? "Installment ${index + 1}",
+                                      amount: instAmt,
+                                      initialPaidDate: instPaidDate,
+                                      initialPaymentMethod: instMethod,
+                                    );
+                                    if (res != null && mounted) {
+                                      setState(() {
+                                        item['paidDate'] = res.paidDate.toIso8601String();
+                                        item['paymentMethod'] = res.paymentMethod;
+                                      });
+                                    }
+                                  },
+                                  child: Text(
+                                    "Edit",
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: const Color(0xFF0056D2),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   );
@@ -4846,11 +5144,22 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
   // --- Helper Dialogs for Installments and Summary ---
 
   Future<void> _pickDueDate(int index) async {
+    DateTime initial = DateTime.now();
+    final existingStr = _installments[index]["dueDate"] ?? '';
+    final parts = existingStr.split('/');
+    if (parts.length == 3) {
+      final d = int.tryParse(parts[0]);
+      final m = int.tryParse(parts[1]);
+      final y = int.tryParse(parts[2]);
+      if (d != null && m != null && y != null) {
+        initial = DateTime(y, m, d);
+      }
+    }
     final DateTime? picked = await showDatePicker(
       context: context,
-      initialDate: DateTime.now().add(Duration(days: (index + 1) * 30)),
-      firstDate: DateTime(2024),
-      lastDate: DateTime(2030),
+      initialDate: initial,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2035),
     );
     if (picked != null) {
       final formatted = "${picked.day.toString().padLeft(2, '0')}/${picked.month.toString().padLeft(2, '0')}/${picked.year}";
@@ -4896,7 +5205,8 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
   void _showAddInstallmentDialog() {
     final titleCtrl = TextEditingController(text: "Installment ${_installments.length + 1}");
     final amtCtrl = TextEditingController(text: "25000");
-    String dueDate = "24/08/2024";
+    DateTime selectedDueDate = DateTime.now();
+    String dueDate = _formatDateDDMMYYYY(selectedDueDate);
 
     showDialog(
       context: context,
@@ -4922,13 +5232,14 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
                 onTap: () async {
                   final picked = await showDatePicker(
                     context: context,
-                    initialDate: DateTime.now().add(const Duration(days: 30)),
-                    firstDate: DateTime(2024),
-                    lastDate: DateTime(2030),
+                    initialDate: selectedDueDate,
+                    firstDate: DateTime(2020),
+                    lastDate: DateTime(2035),
                   );
                   if (picked != null) {
                     setDialogState(() {
-                      dueDate = "${picked.day.toString().padLeft(2, '0')}/${picked.month.toString().padLeft(2, '0')}/${picked.year}";
+                      selectedDueDate = picked;
+                      dueDate = _formatDateDDMMYYYY(picked);
                     });
                   }
                 },
@@ -4964,6 +5275,7 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
                       "title": titleCtrl.text.trim(),
                       "amount": amtCtrl.text.trim(),
                       "dueDate": dueDate,
+                      "isPaid": "false",
                     });
                   });
                   _showSnackbar("Added new installment!");

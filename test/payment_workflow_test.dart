@@ -4,7 +4,7 @@ import 'package:lakshya_residency/services/payment_receipt_pdf_service.dart';
 
 void main() {
   group('Payment Workflow BillModel Unit Tests', () {
-    test('Correctly identifies Bank Transfer and proof properties', () {
+    test('Correctly identifies Bank Transfer payment method', () {
       final bill = BillModel(
         id: 'bill_001',
         studentId: 'stud_123',
@@ -12,76 +12,72 @@ void main() {
         studentEmail: 'aman@example.com',
         building: 'Lakshya Tower A',
         room: '204',
-        billType: 'Rent',
+        billType: 'Hostel Fees',
+        billingMonth: 'First Installment',
         amount: 8500.0,
+        paidAmount: 8500.0,
         dueDate: DateTime.now().add(const Duration(days: 5)),
-        status: 'Pending Verification',
+        status: 'Paid',
         invoiceNo: 'INV-2026-001',
-        paymentMethod: 'Bank transfer',
-        transactionRef: 'ICIC000123456789',
-        proofUrl: 'https://res.cloudinary.com/demo/image/upload/sample.jpg',
-        paymentRemarks: 'Paid via IMPS transfer',
-        submittedAt: DateTime.now(),
+        paymentMethod: 'Bank Transfer',
+        paidDate: DateTime.now().toIso8601String(),
       );
 
       expect(bill.isBankTransfer, isTrue);
       expect(bill.isUpi, isFalse);
       expect(bill.isCash, isFalse);
-      expect(bill.hasProofScreenshot, isTrue);
-      expect(bill.isPendingVerification, isTrue);
+      expect(bill.isPaid, isTrue);
+      expect(bill.displayName, equals('First Installment'));
       expect(bill.studentEmail, equals('aman@example.com'));
-      expect(bill.utrNumber, equals('ICIC000123456789'));
     });
 
-    test('Correctly identifies UPI Payment with UTR and proof', () {
+    test('Correctly identifies UPI payment method', () {
       final bill = BillModel(
         id: 'bill_002',
         studentId: 'stud_456',
         studentName: 'Rohan Sharma',
         building: 'Lakshya Tower B',
         room: '102',
-        billType: 'Mess',
+        billType: 'Utility Bill',
+        billingMonth: 'Mess Bill',
         amount: 3500.0,
+        paidAmount: 3500.0,
         dueDate: DateTime.now().add(const Duration(days: 2)),
-        status: 'Pending Verification',
+        status: 'Paid',
         invoiceNo: 'INV-2026-002',
         paymentMethod: 'UPI',
-        transactionRef: '423489123456',
-        proofUrl: 'https://res.cloudinary.com/demo/image/upload/upi_receipt.png',
       );
 
       expect(bill.isBankTransfer, isFalse);
       expect(bill.isUpi, isTrue);
       expect(bill.isCash, isFalse);
-      expect(bill.hasProofScreenshot, isTrue);
-      expect(bill.isPendingVerification, isTrue);
+      expect(bill.isPaid, isTrue);
     });
 
-    test('Correctly identifies Cash Handover flow', () {
+    test('Correctly identifies Cash payment method', () {
       final bill = BillModel(
         id: 'bill_003',
         studentId: 'stud_789',
         studentName: 'Priya Verma',
         building: 'Lakshya Tower A',
         room: '305',
-        billType: 'Electricity',
+        billType: 'Utility Bill',
+        billingMonth: 'Electricity Bill',
         amount: 1200.0,
+        paidAmount: 1200.0,
         dueDate: DateTime.now().add(const Duration(days: 1)),
-        status: 'Pending Verification',
+        status: 'Paid',
         invoiceNo: 'INV-2026-003',
         paymentMethod: 'Cash',
-        paymentRemarks: 'Handed Rs 1200 cash at hostel front office',
       );
 
       expect(bill.isBankTransfer, isFalse);
       expect(bill.isUpi, isFalse);
       expect(bill.isCash, isTrue);
-      expect(bill.hasProofScreenshot, isFalse);
-      expect(bill.isPendingVerification, isTrue);
-      expect(bill.paymentRemarks, contains('front office'));
+      expect(bill.isPaid, isTrue);
     });
 
-    test('Round-trip serialization toMap and copyWith preserves all payment fields', () {
+    test('Round-trip serialization toMap and copyWith preserves editable bill fields', () {
       final now = DateTime.now();
       final bill = BillModel(
         id: 'bill_004',
@@ -91,40 +87,33 @@ void main() {
         building: 'Lakshya Tower C',
         room: '401',
         billType: 'Security Deposit',
+        billingMonth: 'Security Deposit',
         amount: 10000.0,
+        paidAmount: 0.0,
         dueDate: now.add(const Duration(days: 10)),
-        status: 'Pending Verification',
+        status: 'Pending',
         invoiceNo: 'INV-2026-004',
-        paymentMethod: 'UPI',
-        transactionRef: 'UPI987654321',
-        proofUrl: 'https://res.cloudinary.com/demo/image/upload/security.png',
-        paymentRemarks: 'Transferred via Google Pay',
-        adminRemarks: 'Verified against SBI statements',
-        submittedAt: now,
       );
 
       final map = bill.toMap();
       expect(map['studentEmail'], equals('suresh@domain.com'));
-      expect(map['paymentMode'], equals('UPI'));
-      expect(map['utrNumber'], equals('UPI987654321'));
-      expect(map['proofUrl'], equals('https://res.cloudinary.com/demo/image/upload/security.png'));
-      expect(map['paymentRemarks'], equals('Transferred via Google Pay'));
-      expect(map['adminRemarks'], equals('Verified against SBI statements'));
-      expect(map['submittedAt'], isNotNull);
+      expect(map['billingMonth'], equals('Security Deposit'));
 
-      // Verify copyWith works smoothly
-      final approvedBill = bill.copyWith(
+      // Admin marks bill paid via checkbox and edits name/dueDate
+      final updatedBill = bill.copyWith(
+        billingMonth: 'Refundable Security Deposit',
         status: 'Paid',
-        adminRemarks: 'Approved by Hostel Manager',
+        paidAmount: 10000.0,
+        paymentMethod: 'UPI',
+        paidDate: now.toIso8601String(),
       );
-      expect(approvedBill.status, equals('Paid'));
-      expect(approvedBill.isPendingVerification, isFalse);
-      expect(approvedBill.adminRemarks, equals('Approved by Hostel Manager'));
-      expect(approvedBill.utrNumber, equals('UPI987654321'));
-      expect(approvedBill.proofUrl, equals('https://res.cloudinary.com/demo/image/upload/security.png'));
+      expect(updatedBill.status, equals('Paid'));
+      expect(updatedBill.isPaid, isTrue);
+      expect(updatedBill.displayName, equals('Refundable Security Deposit'));
+      expect(updatedBill.isUpi, isTrue);
     });
 
-    test('Defaulter amount defaults to 0.0 and computes totalPayable correctly', () {
+    test('Defaulter amount defaults to 0.0 for upcoming bills and computes totalPayable correctly', () {
       final bill = BillModel(
         id: 'bill_def_0',
         studentId: 'stud_101',
@@ -132,9 +121,9 @@ void main() {
         building: 'Lakshya Tower A',
         room: '101',
         billType: 'Mess Charges',
-        billingMonth: 'March 2026',
+        billingMonth: 'Upcoming Mess',
         amount: 4000.0,
-        dueDate: DateTime(2026, 3, 10),
+        dueDate: DateTime.now().add(const Duration(days: 10)),
         status: 'Pending',
         invoiceNo: 'INV-TEST-001',
       );
@@ -143,9 +132,10 @@ void main() {
       expect(bill.totalPayable, equals(4000.0));
       expect(bill.balance, equals(4000.0));
       expect(bill.isPaid, isFalse);
+      expect(bill.isDefaulter, isFalse);
     });
 
-    test('Defaulter amount is added to totalPayable and balance when present', () {
+    test('Stored defaulter amount is preserved and added to totalPayable when paid', () {
       final bill = BillModel(
         id: 'bill_def_1',
         studentId: 'stud_102',
@@ -156,25 +146,82 @@ void main() {
         billingMonth: 'Installment 2 Rent (Q1)',
         amount: 8000.0,
         defaulterAmount: 500.0,
-        paidAmount: 2000.0,
-        dueDate: DateTime(2026, 2, 28),
-        status: 'Overdue',
+        paidAmount: 8500.0,
+        dueDate: DateTime.now().subtract(const Duration(days: 5)),
+        status: 'Paid',
         invoiceNo: 'INV-TEST-002',
       );
 
       expect(bill.defaulterAmount, equals(500.0));
       expect(bill.totalPayable, equals(8500.0)); // 8000 + 500
-      expect(bill.balance, equals(6500.0)); // 8500 - 2000
-      expect(bill.isPaid, isFalse);
+      expect(bill.balance, equals(0.0));
+      expect(bill.isPaid, isTrue);
 
-      // Verify toMap serialization
       final map = bill.toMap();
       expect(map['defaulterAmount'], equals(500.0));
 
-      // Verify copyWith preserves and updates defaulterAmount
       final updatedBill = bill.copyWith(defaulterAmount: 750.0);
       expect(updatedBill.defaulterAmount, equals(750.0));
       expect(updatedBill.totalPayable, equals(8750.0));
+
+      final editedAmountBill = bill.copyWith(
+        amount: 9500.0,
+        paidAmount: 10000.0,
+      );
+      expect(editedAmountBill.amount, equals(9500.0));
+      expect(editedAmountBill.totalPayable, equals(10000.0));
+      expect(editedAmountBill.balance, equals(0.0));
+
+      final unpaidEditedAmountBill = BillModel(
+        id: 'bill_edit_amt',
+        studentId: 'stud_103',
+        studentName: 'Aarav Patel',
+        building: 'Lakshya Tower B',
+        room: '203',
+        billType: 'Hostel Fees',
+        billingMonth: 'Second Installment',
+        amount: 12000.0,
+        dueDate: DateTime.now().add(const Duration(days: 10)),
+        status: 'Pending',
+        invoiceNo: 'INV-TEST-003',
+      ).copyWith(amount: 14500.0);
+      expect(unpaidEditedAmountBill.amount, equals(14500.0));
+      expect(unpaidEditedAmountBill.totalPayable, equals(14500.0));
+      expect(unpaidEditedAmountBill.balance, equals(14500.0));
+    });
+
+    test('Automatic penalty accrues after 3-day grace and can be manually edited', () {
+      expect(BillModel.calculateDefaulterFee(3), equals(0.0));
+      expect(BillModel.calculateDefaulterFee(4), equals(100.0));
+      expect(BillModel.calculateDefaulterFee(10), equals(700.0));
+      expect(BillModel.calculateDefaulterFee(33), equals(3000.0));
+
+      final overdueBill = BillModel(
+        id: 'bill_pen_1',
+        studentId: 'stud_pen',
+        studentName: 'Kiran Verma',
+        building: 'Lakshya',
+        room: '105',
+        billType: 'Hostel Fees',
+        billingMonth: 'First Installment',
+        amount: 10000.0,
+        dueDate: DateTime.now().subtract(const Duration(days: 9)),
+        status: 'Pending',
+        invoiceNo: 'INV-PEN-001',
+      );
+      expect(overdueBill.isDefaulter, isTrue);
+      expect(overdueBill.defaulterAmount, greaterThan(0.0));
+      expect(overdueBill.balance, equals(overdueBill.amount + overdueBill.defaulterAmount));
+
+      final waivedOrEdited = overdueBill.copyWith(
+        amount: 11000.0,
+        defaulterAmount: 250.0,
+        isPenaltyEdited: true,
+      );
+      expect(waivedOrEdited.defaulterAmount, equals(250.0));
+      expect(waivedOrEdited.totalPayable, equals(11250.0));
+      expect(waivedOrEdited.balance, equals(11250.0));
+      expect(waivedOrEdited.toMap()['penaltyEdited'], isTrue);
     });
 
     test('PaymentReceiptData and PDF generation executes cleanly for letterhead format', () async {

@@ -73,7 +73,7 @@ void main() {
       expect(fullLakshya.availableBeds, 0);
     });
 
-    test('E2E Admin Journey 3: Billing collection, pending proof review, and defaulters pipeline', () {
+    test('E2E Admin Journey 3: Checkbox payment collection, editing, and defaulters pipeline', () {
       final now = DateTime.now();
 
       final bill1 = BillModel(
@@ -82,10 +82,13 @@ void main() {
         studentName: 'Aarav Gupta',
         building: 'Lakshya',
         room: '101',
-        billType: 'Hostel Rent',
+        billType: 'Hostel Fees',
+        billingMonth: 'Installment 1',
         amount: 15000,
         paidAmount: 15000,
         status: 'Paid',
+        paymentMethod: 'UPI',
+        paidDate: now.toIso8601String(),
         dueDate: now.subtract(const Duration(days: 5)),
         invoiceNo: 'INV-001',
       );
@@ -96,15 +99,13 @@ void main() {
         studentName: 'Pooja Verma',
         building: 'Ishaan',
         room: '202',
-        billType: 'Electricity',
+        billType: 'Utility Bill',
+        billingMonth: 'Electricity',
         amount: 2500,
         paidAmount: 0,
-        status: 'Pending Verification',
+        status: 'Pending',
         dueDate: now.add(const Duration(days: 2)),
         invoiceNo: 'INV-002',
-        paymentMethod: 'UPI',
-        transactionRef: '492817294821',
-        proofUrl: 'https://res.cloudinary.com/lakshya/image/upload/upi_sample.jpg',
       );
 
       final bill3 = BillModel(
@@ -113,7 +114,8 @@ void main() {
         studentName: 'Vikram Singh',
         building: 'Univ Homes',
         room: '305',
-        billType: 'Mess Fee',
+        billType: 'Utility Bill',
+        billingMonth: 'Mess Fee',
         amount: 4500,
         paidAmount: 0,
         status: 'Pending',
@@ -123,40 +125,37 @@ void main() {
 
       final allBills = [bill1, bill2, bill3];
 
-      // Defaulters pipeline
+      // Defaulters pipeline: unpaid and past due date
       final defaulters = allBills.where((b) => b.isDefaulter).toList();
       expect(defaulters.length, 1);
       expect(defaulters.first.studentName, 'Vikram Singh');
       expect(defaulters.first.daysOverdue, greaterThanOrEqualTo(4));
 
-      // Pending verification queue
-      final pendingVerification = allBills.where((b) => b.isPendingVerification).toList();
-      expect(pendingVerification.length, 1);
-      expect(pendingVerification.first.studentName, 'Pooja Verma');
-      expect(pendingVerification.first.hasProofScreenshot, isTrue);
-      expect(pendingVerification.first.utrNumber, '492817294821');
+      // Pending (upcoming) queue
+      final pending = allBills.where((b) => b.isPendingOnly).toList();
+      expect(pending.length, 1);
+      expect(pending.first.studentName, 'Pooja Verma');
 
-      // Admin executes approval on bill2
-      final approvedBill2 = bill2.copyWith(
+      // Admin checks bill2 checkbox -> Paid via Cash
+      final markedPaidBill2 = bill2.copyWith(
         status: 'Paid',
         paidAmount: 2500,
-        paidDate: '09 Sep 2026',
-        adminRemarks: 'Verified against ICICI Statement',
+        paymentMethod: 'Cash',
+        paidDate: now.toIso8601String(),
       );
-      expect(approvedBill2.isPaid, isTrue);
-      expect(approvedBill2.isPendingVerification, isFalse);
-      expect(approvedBill2.balance, 0.0);
+      expect(markedPaidBill2.isPaid, isTrue);
+      expect(markedPaidBill2.isCash, isTrue);
+      expect(markedPaidBill2.balance, 0.0);
 
-      // Admin executes rejection on bill2
-      final rejectedBill2 = bill2.copyWith(
+      // Admin unchecks bill2 -> Unpaid again
+      final unmarkedBill2 = markedPaidBill2.copyWith(
         status: 'Pending',
-        transactionRef: '',
-        adminRemarks: 'Invalid UTR reference. Amount not credited.',
+        paidAmount: 0.0,
+        paymentMethod: '',
+        paidDate: '',
       );
-      expect(rejectedBill2.isPaid, isFalse);
-      expect(rejectedBill2.isPendingVerification, isFalse);
-      expect(rejectedBill2.status, 'Pending');
-      expect(rejectedBill2.adminRemarks, contains('Invalid UTR'));
+      expect(unmarkedBill2.isPaid, isFalse);
+      expect(unmarkedBill2.isPendingOnly, isTrue);
     });
 
     test('E2E Admin Journey 4: Helpdesk triage & lifecycle management', () {

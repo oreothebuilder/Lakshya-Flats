@@ -38,6 +38,7 @@ class BillModel {
   final String? regNo;
   final String? studentDocId;
   final double _storedDefaulterAmount;
+  final bool isPenaltyEdited;
   final String? payeeAccountName;
   final String? payeeBankName;
   final String? payeeAccountNumber;
@@ -55,6 +56,7 @@ class BillModel {
     required this.amount,
     this.paidAmount = 0.0,
     double defaulterAmount = 0.0,
+    this.isPenaltyEdited = false,
     required this.status,
     required this.dueDate,
     required this.invoiceNo,
@@ -108,10 +110,11 @@ class BillModel {
   }
 
   /// Dynamic or recorded defaulter fee for this bill.
-  /// Unpaid/pending bills dynamically calculate fee past the 3-day grace period.
+  /// Unpaid/pending bills dynamically calculate fee past the 3-day grace period
+  /// unless the admin has manually edited/overridden the penalty amount.
   /// Once paid or returned, the settled/stored fee is preserved.
   double get defaulterAmount {
-    if (_isStatusPaid || isDepositReturned) {
+    if (_isStatusPaid || isDepositReturned || isPenaltyEdited) {
       return _storedDefaulterAmount;
     }
     final dynamicFee = calculateDefaulterFee(daysOverdue);
@@ -121,7 +124,9 @@ class BillModel {
   double get totalPayable => amount + defaulterAmount;
   double get balance => (totalPayable - paidAmount).clamp(0.0, totalPayable);
   bool get isPaid => _isStatusPaid || (paidAmount >= totalPayable && totalPayable > 0);
-  
+
+  String get displayName => billingMonth.trim().isNotEmpty ? billingMonth.trim() : billType;
+
   String? get utrNumber => transactionRef;
 
   bool get isSecurityDeposit {
@@ -151,17 +156,11 @@ class BillModel {
   }
   
   bool get isPendingVerification {
-    if (_isStatusPaid || isDepositReturned) return false;
-    final s = status.toLowerCase();
-    final ps = (paymentStatus ?? '').toLowerCase();
-    if (s == 'proof rejected' || ps == 'proof rejected') return false;
-    if (s == 'pending verification' || ps == 'pending verification') return true;
-    return transactionRef != null && transactionRef!.trim().isNotEmpty && s != 'pending';
+    return false;
   }
 
   bool get isDefaulter {
-    if (isPaid || isPendingVerification || isDepositReturned) return false;
-    if (status.toLowerCase() == 'defaulter') return true;
+    if (isPaid || isDepositReturned) return false;
     final now = DateTime.now();
     // Overdue if today is past the end of the dueDate
     final endOfDueDate = DateTime(dueDate.year, dueDate.month, dueDate.day, 23, 59, 59);
@@ -169,25 +168,28 @@ class BillModel {
   }
 
   bool get isPendingOnly {
-    return !isPaid && !isPendingVerification && !isDefaulter && !isDepositReturned;
+    return !isPaid && !isDefaulter && !isDepositReturned;
   }
 
   String get computedStatus {
     if (isDepositReturned) return 'Returned';
     if (isPaid) return 'Paid';
-    if (isPendingVerification) return 'Pending Verification';
     if (isDefaulter) return 'Defaulter';
     return 'Pending';
   }
 
-  int get daysOverdue {
-    if (_isStatusPaid || isPendingVerification || isDepositReturned) return 0;
+  static int daysOverdueFor(DateTime dueDate) {
     final now = DateTime.now();
     final endOfDueDate = DateTime(dueDate.year, dueDate.month, dueDate.day, 23, 59, 59);
     if (now.isAfter(endOfDueDate)) {
       return now.difference(endOfDueDate).inDays + 1;
     }
     return 0;
+  }
+
+  int get daysOverdue {
+    if (_isStatusPaid || isDepositReturned) return 0;
+    return daysOverdueFor(dueDate);
   }
 
   String get initials {
@@ -298,6 +300,7 @@ class BillModel {
           (data['lateFee'] as num?)?.toDouble() ??
           (data['penalty'] as num?)?.toDouble() ??
           0.0,
+      isPenaltyEdited: data['penaltyEdited'] == true,
       status: data['status']?.toString() ?? 'Pending',
       dueDate: parsedDueDate,
       invoiceNo: data['invoiceNo']?.toString() ?? 'INV-${doc.id.length >= 6 ? doc.id.substring(0, 6) : doc.id}',
@@ -345,6 +348,7 @@ class BillModel {
       'amount': amount,
       'paidAmount': paidAmount,
       'defaulterAmount': defaulterAmount,
+      'penaltyEdited': isPenaltyEdited,
       'status': status,
       'dueDate': Timestamp.fromDate(dueDate),
       'invoiceNo': invoiceNo,
@@ -395,6 +399,7 @@ class BillModel {
     double? amount,
     double? paidAmount,
     double? defaulterAmount,
+    bool? isPenaltyEdited,
     String? status,
     DateTime? dueDate,
     String? invoiceNo,
@@ -440,6 +445,7 @@ class BillModel {
       amount: amount ?? this.amount,
       paidAmount: paidAmount ?? this.paidAmount,
       defaulterAmount: defaulterAmount ?? this.defaulterAmount,
+      isPenaltyEdited: isPenaltyEdited ?? this.isPenaltyEdited,
       status: status ?? this.status,
       dueDate: dueDate ?? this.dueDate,
       invoiceNo: invoiceNo ?? this.invoiceNo,

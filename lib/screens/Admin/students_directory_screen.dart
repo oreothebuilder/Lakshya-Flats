@@ -367,6 +367,7 @@ class _StudentsDirectoryScreenState extends State<StudentsDirectoryScreen> {
     );
     final noteController = TextEditingController(text: "Hostel Rent");
     String billType = "Hostel Rent";
+    DateTime selectedDueDate = DateTime.now();
     bool isSending = false;
 
     showModalBottomSheet(
@@ -517,6 +518,62 @@ class _StudentsDirectoryScreenState extends State<StudentsDirectoryScreen> {
                       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     ),
                   ),
+                  const SizedBox(height: 14),
+                  Text(
+                    "Due Date (Date of Payment)",
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF334155),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  InkWell(
+                    onTap: () async {
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: selectedDueDate,
+                        firstDate: DateTime(2020),
+                        lastDate: DateTime(2035),
+                      );
+                      if (picked != null) {
+                        setModalState(() => selectedDueDate = picked);
+                      }
+                    },
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFCBD5E1)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.calendar_today_rounded, size: 17, color: Color(0xFF003896)),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              "${selectedDueDate.day.toString().padLeft(2, '0')}/${selectedDueDate.month.toString().padLeft(2, '0')}/${selectedDueDate.year}",
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFF0F172A),
+                              ),
+                            ),
+                          ),
+                          Text(
+                            "Change",
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF003896),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: 20),
                   SizedBox(
                     width: double.infinity,
@@ -535,7 +592,7 @@ class _StudentsDirectoryScreenState extends State<StudentsDirectoryScreen> {
                                   ? noteController.text.trim()
                                   : billType;
                               final billId = 'INV-${DateTime.now().millisecondsSinceEpoch.toString().substring(5)}';
-                              final dueDate = DateTime.now().add(const Duration(days: 7));
+                              final dueDate = selectedDueDate;
                               final isHostel = billType.toLowerCase().contains("deposit") ||
                                   billType.toLowerCase().contains("rent") ||
                                   billType.toLowerCase().contains("installment");
@@ -889,7 +946,7 @@ class _StudentsDirectoryScreenState extends State<StudentsDirectoryScreen> {
 
               // Bottom Actions Footer Row
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   // Shared Notes Left Link
                   InkWell(
@@ -898,17 +955,18 @@ class _StudentsDirectoryScreenState extends State<StudentsDirectoryScreen> {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 4.0),
                       child: Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
                           const Icon(
                             Icons.notes_rounded,
                             size: 16,
                             color: Color(0xFF64748B),
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 5),
                           Text(
                             "${student.notes.length} notes",
                             style: GoogleFonts.plusJakartaSans(
-                              fontSize: 13,
+                              fontSize: 12.5,
                               fontWeight: FontWeight.w500,
                               color: const Color(0xFF64748B),
                             ),
@@ -917,152 +975,156 @@ class _StudentsDirectoryScreenState extends State<StudentsDirectoryScreen> {
                       ),
                     ),
                   ),
+                  const SizedBox(width: 8),
 
                   // Action Buttons Right (Send Bill & Profile)
-                  Row(
-                    children: [
-                      // Deletion Request Actions
-                      if (student.deletionRequested && (widget.currentUser?.canEditStudents ?? true)) ...[
-                        ElevatedButton.icon(
-                          onPressed: () => _confirmDeleteStudent(student),
-                          icon: const Icon(
-                            Icons.delete_forever_rounded,
-                            size: 15,
-                            color: Colors.white,
-                          ),
-                          label: Text(
-                            "Delete",
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          // Deletion Request Actions
+                          if (student.deletionRequested && (widget.currentUser?.canEditStudents ?? true)) ...[
+                            ElevatedButton.icon(
+                              onPressed: () => _confirmDeleteStudent(student),
+                              icon: const Icon(
+                                Icons.delete_forever_rounded,
+                                size: 15,
+                                color: Colors.white,
+                              ),
+                              label: Text(
+                                "Delete",
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFFDC2626),
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                elevation: 0,
+                              ),
                             ),
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFFDC2626),
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            elevation: 0,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        OutlinedButton(
-                          onPressed: () => _dismissDeletionRequest(student),
-                          style: OutlinedButton.styleFrom(
-                            side: const BorderSide(color: Color(0xFFCBD5E1)),
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                          ),
-                          child: Text(
-                            "Dismiss",
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: const Color(0xFF64748B),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                      ],
-
-                      // Only Super Admin can issue bills directly from Directory
-                      if (widget.currentUser?.canManagePayments ?? true) ...[
-                        OutlinedButton.icon(
-                          onPressed: () => _openSendBillBottomSheet(student),
-                          icon: const Icon(
-                            Icons.receipt_long_outlined,
-                            size: 15,
-                            color: Color(0xFF003896),
-                          ),
-                          label: Text(
-                            "Send Bill",
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color: const Color(0xFF003896),
-                            ),
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            side: const BorderSide(color: Color(0xFFBFDBFE)),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                      ],
-                      ElevatedButton.icon(
-                        onPressed: () => _openStudentProfileScreen(student, initialSectionIndex: 0),
-                        icon: const Icon(
-                          Icons.account_circle_outlined,
-                          size: 16,
-                          color: Colors.white,
-                        ),
-                        label: Text(
-                          "Profile",
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
-                          ),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF003896),
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          elevation: 0,
-                        ),
-                      ),
-                      if (widget.currentUser?.canEditStudents ?? true) ...[
-                        const SizedBox(width: 4),
-                        PopupMenuButton<String>(
-                          icon: const Icon(Icons.more_vert_rounded, size: 20, color: Color(0xFF64748B)),
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(),
-                          onSelected: (val) {
-                            if (val == 'delete') {
-                              _confirmDeleteStudent(student);
-                            }
-                          },
-                          itemBuilder: (ctx) => [
-                            PopupMenuItem(
-                              value: 'delete',
-                              child: Row(
-                                children: [
-                                  const Icon(Icons.delete_forever_rounded, color: Color(0xFFDC2626), size: 18),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    "Delete Resident",
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                      color: const Color(0xFFDC2626),
-                                    ),
-                                  ),
-                                ],
+                            OutlinedButton(
+                              onPressed: () => _dismissDeletionRequest(student),
+                              style: OutlinedButton.styleFrom(
+                                side: const BorderSide(color: Color(0xFFCBD5E1)),
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              child: Text(
+                                "Dismiss",
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: const Color(0xFF64748B),
+                                ),
                               ),
                             ),
                           ],
-                        ),
-                      ],
-                    ],
+
+                          // Only Super Admin can issue bills directly from Directory
+                          if (widget.currentUser?.canManagePayments ?? true)
+                            OutlinedButton.icon(
+                              onPressed: () => _openSendBillBottomSheet(student),
+                              icon: const Icon(
+                                Icons.receipt_long_outlined,
+                                size: 14,
+                                color: Color(0xFF003896),
+                              ),
+                              label: Text(
+                                "Send Bill",
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: const Color(0xFF003896),
+                                ),
+                              ),
+                              style: OutlinedButton.styleFrom(
+                                side: const BorderSide(color: Color(0xFFBFDBFE)),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                            ),
+                          ElevatedButton.icon(
+                            onPressed: () => _openStudentProfileScreen(student, initialSectionIndex: 0),
+                            icon: const Icon(
+                              Icons.account_circle_outlined,
+                              size: 15,
+                              color: Colors.white,
+                            ),
+                            label: Text(
+                              "Profile",
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF003896),
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              elevation: 0,
+                            ),
+                          ),
+                          if (widget.currentUser?.canEditStudents ?? true)
+                            PopupMenuButton<String>(
+                              icon: const Icon(Icons.more_vert_rounded, size: 20, color: Color(0xFF64748B)),
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(),
+                              onSelected: (val) {
+                                if (val == 'delete') {
+                                  _confirmDeleteStudent(student);
+                                }
+                              },
+                              itemBuilder: (ctx) => [
+                                PopupMenuItem(
+                                  value: 'delete',
+                                  child: Row(
+                                    children: [
+                                      const Icon(Icons.delete_forever_rounded, color: Color(0xFFDC2626), size: 18),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        "Delete Resident",
+                                        style: GoogleFonts.plusJakartaSans(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          color: const Color(0xFFDC2626),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
                 ],
               ),

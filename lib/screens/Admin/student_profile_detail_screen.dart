@@ -12,6 +12,7 @@ import '../../services/media_picker_service.dart';
 import '../../widgets/document_viewer_modal.dart';
 import '../../services/agreement_pdf_service.dart';
 import '../../widgets/payment_receipt_dialog.dart';
+import '../../widgets/bill_payment_dialogs.dart';
 import '../../widgets/app_toast.dart';
 import '../../services/email_service.dart';
 import 'broadcast_notification_screen.dart';
@@ -482,6 +483,28 @@ class _StudentProfileDetailScreenState extends State<StudentProfileDetailScreen>
                     ],
                   ),
                 ],
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _navigateToBroadcastForStudent,
+                    icon: const Icon(Icons.campaign_outlined, size: 18, color: primaryBlue),
+                    label: Text(
+                      "Broadcast Notification to ${_student.firstName.isNotEmpty ? _student.firstName : 'Student'}",
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: primaryBlue,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      side: const BorderSide(color: Color(0xFFBFDBFE)),
+                      padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -778,11 +801,6 @@ class _StudentProfileDetailScreenState extends State<StudentProfileDetailScreen>
       statusBadgeBg = const Color(0xFFDCFCE7);
       statusBadgeText = const Color(0xFF15803D);
       statusIcon = Icons.check_circle_rounded;
-    } else if (bill.isPendingVerification) {
-      dueStatusText = "Unverified (Awaiting Approval)";
-      statusBadgeBg = const Color(0xFFFFF7ED);
-      statusBadgeText = const Color(0xFFEA580C);
-      statusIcon = Icons.pending_actions_rounded;
     } else if (isDefaulter) {
       final days = bill.daysOverdue;
       dueStatusText = days > 0 ? "Defaulter • ${days}d overdue" : "Defaulter";
@@ -909,9 +927,7 @@ class _StudentProfileDetailScreenState extends State<StudentProfileDetailScreen>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        bill.billingMonth.isNotEmpty
-                            ? "${bill.billType} (${bill.billingMonth})"
-                            : bill.billType,
+                        bill.displayName,
                         style: GoogleFonts.plusJakartaSans(
                           fontSize: 15.5,
                           fontWeight: FontWeight.bold,
@@ -919,23 +935,42 @@ class _StudentProfileDetailScreenState extends State<StudentProfileDetailScreen>
                         ),
                       ),
                       const SizedBox(height: 4),
-                      // 3. Due Date
+                      // 3. Due Date or Paid Info
                       Row(
                         children: [
-                          const Icon(Icons.event_outlined, size: 14, color: textMuted),
+                          Icon(
+                            isPaid ? Icons.check_circle_outline_rounded : Icons.event_outlined,
+                            size: 14,
+                            color: isPaid ? const Color(0xFF15803D) : textMuted,
+                          ),
                           const SizedBox(width: 5),
                           Flexible(
                             child: Text(
-                              "Due Date: ${_formatDate(bill.dueDate)}",
+                              isPaid
+                                  ? "Paid on ${bill.paidDate != null && bill.paidDate!.isNotEmpty ? (DateTime.tryParse(bill.paidDate!) != null ? _formatDate(DateTime.tryParse(bill.paidDate!)!) : bill.paidDate!) : _formatDate(bill.createdAt)} via ${BillPaymentDialogs.normalizeMethod(bill.paymentMethod)}"
+                                  : "Due Date: ${_formatDate(bill.dueDate)}",
                               style: GoogleFonts.plusJakartaSans(
                                 fontSize: 12,
-                                color: isDefaulter ? const Color(0xFFDC2626) : textMuted,
-                                fontWeight: isDefaulter ? FontWeight.bold : FontWeight.w500,
+                                color: isPaid
+                                    ? const Color(0xFF15803D)
+                                    : (isDefaulter ? const Color(0xFFDC2626) : textMuted),
+                                fontWeight: (isDefaulter || isPaid) ? FontWeight.bold : FontWeight.w500,
                               ),
                             ),
                           ),
                         ],
                       ),
+                      if (isPaid) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          "Due Date: ${_formatDate(bill.dueDate)}",
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 11,
+                            color: textMuted,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -944,18 +979,29 @@ class _StudentProfileDetailScreenState extends State<StudentProfileDetailScreen>
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text(
-                      "₹${bill.amount.toStringAsFixed(0)}",
+                      "₹${(isPaid ? (bill.paidAmount > 0 ? bill.paidAmount : bill.totalPayable) : bill.balance).toStringAsFixed(0)}",
                       style: GoogleFonts.plusJakartaSans(
                         fontSize: 17,
                         fontWeight: FontWeight.w800,
-                        color: isDefaulter ? const Color(0xFFDC2626) : primaryDark,
+                        color: isPaid
+                            ? const Color(0xFF15803D)
+                            : (isDefaulter ? const Color(0xFFDC2626) : primaryDark),
                       ),
                     ),
+                    if (bill.defaulterAmount > 0)
+                      Text(
+                        "Base ₹${bill.amount.toStringAsFixed(0)} + Fine ₹${bill.defaulterAmount.toStringAsFixed(0)}",
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 10.5,
+                          color: const Color(0xFFDC2626),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     if (!isPaid && bill.paidAmount > 0)
                       Text(
-                        "Balance: ₹${bill.balance.toStringAsFixed(0)}",
+                        "Pending Balance: ₹${bill.balance.toStringAsFixed(0)}",
                         style: GoogleFonts.plusJakartaSans(
-                          fontSize: 11,
+                          fontSize: 10.5,
                           color: const Color(0xFFDC2626),
                           fontWeight: FontWeight.w600,
                         ),
@@ -964,38 +1010,6 @@ class _StudentProfileDetailScreenState extends State<StudentProfileDetailScreen>
                 ),
               ],
             ),
-
-            // Banner for unverified payment proof
-            if (bill.isPendingVerification) ...[
-              const SizedBox(height: 10),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFFBEB),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFFDE68A)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.verified_user_outlined, size: 16, color: Color(0xFFD97706)),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        bill.isCash
-                            ? "Cash Handover Reported • Please verify physical cash"
-                            : "Proof Submitted • Ref: ${bill.transactionRef ?? 'Uploaded'}${bill.paymentMethod != null ? ' via ${bill.paymentMethod}' : ''}",
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF92400E),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
 
             // Banner for returned deposit
             if (bill.isDepositReturned) ...[
@@ -1027,149 +1041,152 @@ class _StudentProfileDetailScreenState extends State<StudentProfileDetailScreen>
               ),
             ],
 
-            const SizedBox(height: 14),
-            const Divider(height: 1, color: Color(0xFFF1F5F9)),
             const SizedBox(height: 12),
+            const Divider(height: 1, color: Color(0xFFF1F5F9)),
+            const SizedBox(height: 10),
 
-            // Row 3: Action Buttons
+            // Checkbox + Edit + Delete bar
             Row(
               children: [
-                if (bill.isPendingVerification) ...[
-                  // Verify Payment Action
-                  ElevatedButton.icon(
-                    onPressed: () => _openVerifyPaymentDialog(bill),
-                    icon: const Icon(Icons.check_circle_rounded, size: 15),
-                    label: Text(
-                      "Verify Payment",
-                      style: GoogleFonts.plusJakartaSans(fontSize: 12, fontWeight: FontWeight.bold),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF16A34A),
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      elevation: 0,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton(
-                    onPressed: () => _openRejectPaymentDialog(bill),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFFDC2626),
-                      side: const BorderSide(color: Color(0xFFFCA5A5)),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                    ),
-                    child: Text(
-                      "Reject",
-                      style: GoogleFonts.plusJakartaSans(fontSize: 12, fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ] else if (bill.isDepositReturned) ...[
-                  ElevatedButton.icon(
-                    onPressed: () => _openReceiptDialog(bill),
-                    icon: const Icon(Icons.download_rounded, size: 15),
-                    label: Text(
-                      "Download Receipt",
-                      style: GoogleFonts.plusJakartaSans(fontSize: 12, fontWeight: FontWeight.bold),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF6D28D9),
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      elevation: 0,
-                    ),
-                  ),
-                ] else if (bill.isDepositHeld) ...[
-                  ElevatedButton.icon(
-                    onPressed: () => _openReceiptDialog(bill),
-                    icon: const Icon(Icons.download_rounded, size: 15),
-                    label: Text(
-                      "Receipt",
-                      style: GoogleFonts.plusJakartaSans(fontSize: 12, fontWeight: FontWeight.bold),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF15803D),
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                      elevation: 0,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  ElevatedButton.icon(
-                    onPressed: () => _openReturnDepositDialog(bill),
-                    icon: const Icon(Icons.assignment_return_rounded, size: 15),
-                    label: Text(
-                      "Return Deposit",
-                      style: GoogleFonts.plusJakartaSans(fontSize: 12, fontWeight: FontWeight.bold),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF6D28D9),
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                      elevation: 0,
-                    ),
-                  ),
-                ] else if (isPaid) ...[
-                  ElevatedButton.icon(
-                    onPressed: () => _openReceiptDialog(bill),
-                    icon: const Icon(Icons.download_rounded, size: 15),
-                    label: Text(
-                      "Download Receipt",
-                      style: GoogleFonts.plusJakartaSans(fontSize: 12, fontWeight: FontWeight.bold),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF15803D),
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      elevation: 0,
-                    ),
-                  ),
-                ] else ...[
-                  ElevatedButton.icon(
-                    onPressed: () => _navigateToBroadcastForBill(bill),
-                    icon: const Icon(Icons.campaign_rounded, size: 15),
-                    label: Text(
-                      "Send Notification",
-                      style: GoogleFonts.plusJakartaSans(fontSize: 12, fontWeight: FontWeight.bold),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: isDefaulter ? const Color(0xFFDC2626) : primaryBlue,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      elevation: 0,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    onPressed: () => _openReceiptDialog(bill),
-                    icon: const Icon(Icons.description_outlined, size: 15),
-                    label: Text(
-                      "Bill",
-                      style: GoogleFonts.plusJakartaSans(fontSize: 12, fontWeight: FontWeight.bold),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFF1F3864),
-                      side: const BorderSide(color: Color(0xFFCBD5E1), width: 1.2),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    ),
-                  ),
-                ],
+                BillPaymentDialogs.buildPaidCheckboxControl(
+                  isPaid: bill.isPaid,
+                  isDisabled: bill.isDepositReturned,
+                  onTap: () => BillPaymentDialogs.handleBillCheckboxToggle(context, bill: bill),
+                ),
                 const Spacer(),
+                IconButton(
+                  onPressed: () => BillPaymentDialogs.showEditBillDialog(context, bill: bill),
+                  icon: const Icon(Icons.edit_outlined, size: 20, color: primaryBlue),
+                  tooltip: "Edit Bill",
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                  splashRadius: 18,
+                ),
                 IconButton(
                   onPressed: () => _confirmDeleteBill(bill),
                   icon: const Icon(Icons.delete_outline_rounded, size: 20, color: Color(0xFFDC2626)),
                   tooltip: "Delete Bill",
                   padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                  constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
                   splashRadius: 18,
                 ),
+              ],
+            ),
+            const SizedBox(height: 10),
+
+            // Row 3: Action Buttons
+            Row(
+              children: [
+                if (bill.isDepositReturned) ...[
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: () => _openReceiptDialog(bill),
+                      icon: const Icon(Icons.download_rounded, size: 15),
+                      label: Text(
+                        "Download Receipt",
+                        style: GoogleFonts.plusJakartaSans(fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF6D28D9),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                        elevation: 0,
+                      ),
+                    ),
+                  ),
+                ] else if (bill.isDepositHeld) ...[
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: () => _openReceiptDialog(bill),
+                      icon: const Icon(Icons.download_rounded, size: 15),
+                      label: Text(
+                        "Receipt",
+                        style: GoogleFonts.plusJakartaSans(fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF15803D),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                        elevation: 0,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    flex: 2,
+                    child: ElevatedButton.icon(
+                      onPressed: () => _openReturnDepositDialog(bill),
+                      icon: const Icon(Icons.assignment_return_rounded, size: 15),
+                      label: Text(
+                        "Return Deposit",
+                        style: GoogleFonts.plusJakartaSans(fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF6D28D9),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                        elevation: 0,
+                      ),
+                    ),
+                  ),
+                ] else if (isPaid) ...[
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: () => _openReceiptDialog(bill),
+                      icon: const Icon(Icons.download_rounded, size: 15),
+                      label: Text(
+                        "Download Receipt",
+                        style: GoogleFonts.plusJakartaSans(fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF15803D),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                        elevation: 0,
+                      ),
+                    ),
+                  ),
+                ] else ...[
+                  Expanded(
+                    flex: 2,
+                    child: ElevatedButton.icon(
+                      onPressed: () => _navigateToBroadcastForBill(bill),
+                      icon: const Icon(Icons.campaign_rounded, size: 15),
+                      label: Text(
+                        "Send Notification",
+                        style: GoogleFonts.plusJakartaSans(fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: isDefaulter ? const Color(0xFFDC2626) : primaryBlue,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                        elevation: 0,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => _openReceiptDialog(bill),
+                      icon: const Icon(Icons.description_outlined, size: 15),
+                      label: Text(
+                        "Bill",
+                        style: GoogleFonts.plusJakartaSans(fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF1F3864),
+                        side: const BorderSide(color: Color(0xFFCBD5E1), width: 1.2),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ],
@@ -1232,6 +1249,20 @@ class _StudentProfileDetailScreenState extends State<StudentProfileDetailScreen>
     );
   }
 
+  // Navigate to Broadcast Notification Page with this specific student pre-selected
+  void _navigateToBroadcastForStudent() {
+    final targetId = _student.id.isNotEmpty ? _student.id : _student.studentId;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => BroadcastNotificationScreen(
+          initialAudience: BroadcastAudience.selectStudent,
+          initialStudentId: targetId,
+        ),
+      ),
+    );
+  }
+
   // Navigate to Broadcast Notification Page: Fee Payment Reminder for unpaid, Urgent Defaulter Warning for defaulters
   void _navigateToBroadcastForBill(BillModel bill) {
     final isDefaulter = bill.isDefaulter;
@@ -1261,449 +1292,6 @@ class _StudentProfileDetailScreenState extends State<StudentProfileDetailScreen>
   // Receipt / Download Bill Dialog
   void _openReceiptDialog(BillModel item) {
     PaymentReceiptDialog.show(context, bill: item);
-  }
-
-  void _viewFullScreenImage(String imageUrl) {
-    DocumentViewerModal.show(
-      context,
-      url: imageUrl,
-      title: "Attached Payment Proof",
-    );
-  }
-
-  Widget _buildVerifyRow(String label, String value, {bool isBold = false, Color? textColor}) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(
-          label,
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: 12.5,
-            color: const Color(0xFF64748B),
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        Flexible(
-          child: Text(
-            value,
-            textAlign: TextAlign.end,
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: 12.5,
-              color: textColor ?? const Color(0xFF0F172A),
-              fontWeight: isBold ? FontWeight.w800 : FontWeight.w600,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  void _openVerifyPaymentDialog(BillModel item) {
-    bool isVerifying = false;
-    final remarksController = TextEditingController(
-      text: item.isCash
-          ? "Cash payment verified and registered by administration"
-          : "Verified payment via UTR ${item.transactionRef ?? ''}".trim(),
-    );
-
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setDialogState) => Dialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          backgroundColor: Colors.white,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(22.0),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: item.isCash ? const Color(0xFFDCFCE7) : const Color(0xFFFEF3C7),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(
-                        item.isCash ? Icons.payments_rounded : Icons.verified_user_rounded,
-                        color: item.isCash ? const Color(0xFF16A34A) : const Color(0xFFD97706),
-                        size: 24,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            item.isCash ? "Verify Cash Payment" : "Verify Payment Proof",
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w800,
-                              color: const Color(0xFF0F172A),
-                            ),
-                          ),
-                          Text(
-                            item.isCash
-                                ? "Confirm physical cash receipt"
-                                : "Inspect student's payment screenshot / UTR",
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 12,
-                              color: const Color(0xFF64748B),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  child: Column(
-                    children: [
-                      _buildVerifyRow("Student", item.studentName),
-                      const SizedBox(height: 8),
-                      _buildVerifyRow("Room / Bldg", "${item.room} • ${item.building}"),
-                      const SizedBox(height: 8),
-                      _buildVerifyRow("Invoice", item.invoiceNo),
-                      const SizedBox(height: 8),
-                      _buildVerifyRow("Bill Type", item.billType),
-                      const SizedBox(height: 8),
-                      _buildVerifyRow("Amount Due", "₹${item.balance.toStringAsFixed(0)}", isBold: true),
-                      const Divider(height: 16, color: Color(0xFFE2E8F0)),
-                      _buildVerifyRow(
-                        "Payment Method",
-                        item.paymentMethod ?? (item.isCash ? "Cash" : "Online"),
-                        isBold: true,
-                        textColor: item.isCash ? const Color(0xFF16A34A) : const Color(0xFF003896),
-                      ),
-                      if (!item.isCash) ...[
-                        const SizedBox(height: 8),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              "Submitted UTR",
-                              style: GoogleFonts.plusJakartaSans(fontSize: 12.5, color: const Color(0xFF64748B)),
-                            ),
-                            Row(
-                              children: [
-                                Text(
-                                  item.transactionRef ?? "Not Provided",
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: const Color(0xFF003896),
-                                  ),
-                                ),
-                                if (item.transactionRef != null && item.transactionRef!.isNotEmpty) ...[
-                                  const SizedBox(width: 6),
-                                  InkWell(
-                                    onTap: () {
-                                      Clipboard.setData(ClipboardData(text: item.transactionRef!));
-                                      _showSnackbar("UTR copied to clipboard!");
-                                    },
-                                    child: const Icon(Icons.copy_rounded, size: 14, color: Color(0xFF003896)),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ],
-                        ),
-                      ],
-                      if (item.paymentRemarks != null && item.paymentRemarks!.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        _buildVerifyRow("Student Note", item.paymentRemarks!),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-
-                // Screenshot Proof Preview Section (for Bank / UPI or paper slips)
-                if (item.proofUrl != null && item.proofUrl!.isNotEmpty) ...[
-                  Text(
-                    "Student's Payment Proof Screenshot",
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF0F172A),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  InkWell(
-                    onTap: () => _viewFullScreenImage(item.proofUrl!),
-                    borderRadius: BorderRadius.circular(12),
-                    child: Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF1F5F9),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFCBD5E1)),
-                      ),
-                      child: Row(
-                        children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: Image.network(
-                              item.proofUrl!,
-                              width: 54,
-                              height: 54,
-                              fit: BoxFit.cover,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  "Screenshot Proof Attached",
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    color: const Color(0xFF0F172A),
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Row(
-                                  children: [
-                                    const Icon(Icons.zoom_in_rounded, size: 14, color: Color(0xFF003896)),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      "Tap to inspect in full screen",
-                                      style: GoogleFonts.plusJakartaSans(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: const Color(0xFF003896),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                          const Icon(Icons.open_in_new_rounded, size: 18, color: Color(0xFF64748B)),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                ] else if (!item.isCash) ...[
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      "No screenshot image was uploaded by student.",
-                      style: GoogleFonts.plusJakartaSans(fontSize: 11.5, color: const Color(0xFF64748B)),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                ] else ...[
-                  // Cash Handover Notice
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF0FDF4),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFFBBF7D0)),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.info_outline_rounded, color: Color(0xFF16A34A), size: 18),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            "Physical Cash: Ensure ₹${item.balance.toStringAsFixed(0)} cash has been handed over at the hostel office before approving.",
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: const Color(0xFF166534),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                ],
-
-                Text(
-                  "Admin Remarks (Optional)",
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: const Color(0xFF475569),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                TextField(
-                  controller: remarksController,
-                  style: GoogleFonts.plusJakartaSans(fontSize: 13),
-                  decoration: InputDecoration(
-                    hintText: item.isCash ? "E.g. Cash received & entered in register" : "E.g. Bank credit confirmed",
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Row(
-                  children: [
-                    // Reject / Re-submit button
-                    OutlinedButton(
-                      onPressed: isVerifying
-                          ? null
-                          : () {
-                              Navigator.pop(ctx);
-                              _openRejectPaymentDialog(item);
-                            },
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: const Color(0xFFDC2626),
-                        side: const BorderSide(color: Color(0xFFFCA5A5)),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
-                      ),
-                      child: Text("Reject", style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700, fontSize: 12.5)),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: isVerifying ? null : () => Navigator.pop(ctx),
-                        style: OutlinedButton.styleFrom(
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          side: const BorderSide(color: Color(0xFFCBD5E1)),
-                        ),
-                        child: Text("Cancel", style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600, fontSize: 12.5)),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      flex: 2,
-                      child: ElevatedButton.icon(
-                        onPressed: isVerifying
-                            ? null
-                            : () async {
-                                setDialogState(() => isVerifying = true);
-                                try {
-                                  await FirestoreService().verifyAndMarkBillPaid(
-                                    item.id,
-                                    paidAmount: item.balance,
-                                    adminRemarks: remarksController.text.trim(),
-                                  );
-                                  if (ctx.mounted) Navigator.pop(ctx);
-                                  if (mounted) {
-                                    _showSnackbar(
-                                      item.isCash
-                                          ? "Cash verified! Bill marked as Paid & fee clearance receipt issued."
-                                          : "Payment verified and invoice marked as Paid!",
-                                      isSuccess: true,
-                                    );
-                                  }
-                                } catch (e) {
-                                  setDialogState(() => isVerifying = false);
-                                  _showSnackbar("Verification failed: $e", isSuccess: false);
-                                }
-                              },
-                        icon: isVerifying
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                              )
-                            : const Icon(Icons.check_circle_rounded, size: 16),
-                        label: Text(
-                          isVerifying ? "Verifying..." : "Confirm Paid",
-                          style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700, fontSize: 13),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF16A34A),
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  void _openRejectPaymentDialog(BillModel item) {
-    final rejectReasonController = TextEditingController(
-      text: item.isCash ? "Physical cash not yet received at office" : "Payment proof unreadable or invalid",
-    );
-
-    showDialog(
-      context: context,
-      builder: (rCtx) => AlertDialog(
-        title: Text(
-          "Request Re-submission",
-          style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w800, fontSize: 16),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              "Please provide a reason so the student knows how to correct their submission:",
-              style: GoogleFonts.plusJakartaSans(fontSize: 12.5, color: const Color(0xFF64748B)),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: rejectReasonController,
-              style: GoogleFonts.plusJakartaSans(fontSize: 13),
-              decoration: InputDecoration(
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                contentPadding: const EdgeInsets.all(10),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(rCtx),
-            child: const Text("Cancel"),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              Navigator.pop(rCtx);
-              try {
-                await FirestoreService().rejectBillPaymentProof(
-                  item.id,
-                  rejectionReason: rejectReasonController.text.trim(),
-                );
-                _showSnackbar("Bill set back to Pending. Student notified.");
-              } catch (e) {
-                _showSnackbar("Action failed: $e", isSuccess: false);
-              }
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFDC2626),
-              foregroundColor: Colors.white,
-            ),
-            child: const Text("Reject & Notify"),
-          ),
-        ],
-      ),
-    );
   }
 
   void _openReturnDepositDialog(BillModel item) {
@@ -2149,7 +1737,7 @@ class _StudentProfileDetailScreenState extends State<StudentProfileDetailScreen>
     final amountController = TextEditingController();
     final nameController = TextEditingController();
     String billType = "Hostel Rent";
-    int dueDays = 15;
+    DateTime selectedDueDate = DateTime.now();
     bool isSaving = false;
 
     showModalBottomSheet(
@@ -2271,6 +1859,59 @@ class _StudentProfileDetailScreenState extends State<StudentProfileDetailScreen>
                   contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 ),
               ),
+              const SizedBox(height: 12),
+
+              Text(
+                "Due Date (Date of Payment)",
+                style: GoogleFonts.plusJakartaSans(fontSize: 12.5, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 6),
+              InkWell(
+                onTap: () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: selectedDueDate,
+                    firstDate: DateTime(2020),
+                    lastDate: DateTime(2035),
+                  );
+                  if (picked != null) {
+                    setModalState(() => selectedDueDate = picked);
+                  }
+                },
+                borderRadius: BorderRadius.circular(12),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: bgSurface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFCBD5E1)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.calendar_today_rounded, size: 17, color: Color(0xFF003896)),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          "${selectedDueDate.day.toString().padLeft(2, '0')}/${selectedDueDate.month.toString().padLeft(2, '0')}/${selectedDueDate.year}",
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: primaryDark,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        "Change",
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF003896),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
               const SizedBox(height: 20),
 
               SizedBox(
@@ -2287,7 +1928,7 @@ class _StudentProfileDetailScreenState extends State<StudentProfileDetailScreen>
                           }
                           final billName = nameController.text.trim().isNotEmpty ? nameController.text.trim() : billType;
                           final billId = 'INV-${DateTime.now().millisecondsSinceEpoch.toString().substring(5)}';
-                          final dueDate = DateTime.now().add(Duration(days: dueDays));
+                          final dueDate = selectedDueDate;
                           final isHostel = billType.toLowerCase().contains("deposit") ||
                               billType.toLowerCase().contains("rent") ||
                               billType.toLowerCase().contains("installment");
@@ -5030,6 +4671,7 @@ class _StudentProfileDetailScreenState extends State<StudentProfileDetailScreen>
         actions: [
           IconButton(
             icon: const Icon(Icons.phone_outlined, color: primaryBlue),
+            visualDensity: VisualDensity.compact,
             tooltip: "Call Student",
             onPressed: () {
               if (_student.phone.isNotEmpty) {
@@ -5039,15 +4681,23 @@ class _StudentProfileDetailScreenState extends State<StudentProfileDetailScreen>
             },
           ),
           IconButton(
+            icon: const Icon(Icons.campaign_outlined, color: primaryBlue),
+            visualDensity: VisualDensity.compact,
+            tooltip: "Broadcast Notification",
+            onPressed: _navigateToBroadcastForStudent,
+          ),
+          IconButton(
             icon: Icon(
               _student.isMovedOut ? Icons.restart_alt_rounded : Icons.logout_rounded,
               color: _student.isMovedOut ? const Color(0xFF0D52CE) : const Color(0xFFD97706),
             ),
+            visualDensity: VisualDensity.compact,
             tooltip: _student.isMovedOut ? "Reactivate Student" : "Mark as Moved Out / Student Left",
             onPressed: _handleMoveOutOrReactivate,
           ),
           IconButton(
             icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFDC2626)),
+            visualDensity: VisualDensity.compact,
             tooltip: "Delete Student Profile",
             onPressed: _confirmDeleteStudentProfile,
           ),

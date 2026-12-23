@@ -149,7 +149,7 @@ void main() {
       expect(find.text('Dinner'), findsOneWidget);
     });
 
-    test('E2E Journey 5: Resident bill inspection and UPI payment submission workflow', () {
+    test('E2E Journey 5: Resident bill inspection and admin checkbox payment marking', () {
       // 1. Initial unpaid bill
       final unpaidBill = BillModel(
         id: 'bill_e2e_101',
@@ -158,7 +158,8 @@ void main() {
         studentEmail: 'rahul@student.com',
         building: 'Lakshya',
         room: '204',
-        billType: 'Hostel Rent',
+        billType: 'Hostel Fees',
+        billingMonth: 'First Installment',
         amount: 12000.0,
         paidAmount: 0.0,
         status: 'Pending',
@@ -167,35 +168,21 @@ void main() {
       );
 
       expect(unpaidBill.isPaid, isFalse);
-      expect(unpaidBill.isPendingVerification, isFalse);
+      expect(unpaidBill.isDefaulter, isFalse);
       expect(unpaidBill.computedStatus, 'Pending');
 
-      // 2. Student enters UPI payment with 12-digit UTR and receipt reference
-      final submittedBill = unpaidBill.copyWith(
-        status: 'Pending Verification',
-        paymentMethod: 'UPI',
-        transactionRef: '629847192847',
-        paymentRemarks: 'Paid via PhonePe',
-        submittedAt: DateTime.now(),
-      );
-
-      expect(submittedBill.isPendingVerification, isTrue);
-      expect(submittedBill.computedStatus, 'Pending Verification');
-      expect(submittedBill.utrNumber, '629847192847');
-      expect(submittedBill.isUpi, isTrue);
-
-      // 3. Admin verifies and approves payment
-      final approvedBill = submittedBill.copyWith(
+      // 2. Admin marks bill as Paid via checkbox (date + UPI)
+      final paidBill = unpaidBill.copyWith(
         status: 'Paid',
         paidAmount: 12000.0,
-        paidDate: '09 Sep 2026',
-        adminRemarks: 'Payment verified with HDFC statement',
+        paymentMethod: 'UPI',
+        paidDate: DateTime.now().toIso8601String(),
       );
 
-      expect(approvedBill.isPaid, isTrue);
-      expect(approvedBill.isPendingVerification, isFalse);
-      expect(approvedBill.balance, 0.0);
-      expect(approvedBill.computedStatus, 'Paid');
+      expect(paidBill.isPaid, isTrue);
+      expect(paidBill.isUpi, isTrue);
+      expect(paidBill.balance, 0.0);
+      expect(paidBill.computedStatus, 'Paid');
     });
 
     test('E2E Journey 6: Resident maintenance ticket lifecycle from submission to resolution', () {

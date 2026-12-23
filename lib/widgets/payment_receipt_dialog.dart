@@ -56,7 +56,7 @@ class PaymentReceiptDialog extends StatefulWidget {
     final bool isDefaulterBill = bill.isDefaulter;
     final String paymentStatusStr = isPaidBill
         ? "PAID"
-        : (isDefaulterBill ? "DEFAULTER" : (bill.isPendingVerification ? "PENDING VERIFICATION" : "PENDING"));
+        : (isDefaulterBill ? "DEFAULTER" : "PENDING");
 
     final double baseAmount = bill.amount;
     final double defaulterAmount = bill.defaulterAmount;

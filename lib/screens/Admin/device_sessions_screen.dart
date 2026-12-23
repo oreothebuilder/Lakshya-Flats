@@ -364,12 +364,14 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
                             children: [
                               const Icon(Icons.laptop_chromebook_rounded, color: Color(0xFF0D52CE)),
                               const SizedBox(width: 12),
-                              Text(
-                                "Current browser session active",
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 13,
-                                  color: const Color(0xFF334155),
+                              Expanded(
+                                child: Text(
+                                  "Current browser session active",
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 13,
+                                    color: const Color(0xFF334155),
+                                  ),
                                 ),
                               ),
                             ],
@@ -382,19 +384,29 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            "OTHER LOGGED-IN DEVICES (${otherSessions.length})",
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                              color: const Color(0xFF64748B),
-                              letterSpacing: 0.8,
+                          Expanded(
+                            child: Text(
+                              "OTHER LOGGED-IN DEVICES (${otherSessions.length})",
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: const Color(0xFF64748B),
+                                letterSpacing: 0.6,
+                              ),
                             ),
                           ),
-                          if (otherSessions.isNotEmpty)
+                          if (otherSessions.isNotEmpty) ...[
+                            const SizedBox(width: 6),
                             TextButton.icon(
                               onPressed: _isProcessing ? null : _confirmLogoutOtherDevices,
-                              icon: const Icon(Icons.power_settings_new_rounded, size: 16, color: Color(0xFF0F172A)),
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              icon: const Icon(Icons.power_settings_new_rounded, size: 15, color: Color(0xFF0F172A)),
                               label: Text(
                                 "Log Out Others",
                                 style: GoogleFonts.plusJakartaSans(
@@ -404,6 +416,7 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
                                 ),
                               ),
                             ),
+                          ],
                         ],
                       ),
                       const SizedBox(height: 8),
@@ -462,12 +475,14 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
                               children: [
                                 const Icon(Icons.logout_rounded, color: Color(0xFFDC2626), size: 20),
                                 const SizedBox(width: 10),
-                                Text(
-                                  "Log Out of All Devices",
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w800,
-                                    color: const Color(0xFF991B1B),
+                                Expanded(
+                                  child: Text(
+                                    "Log Out of All Devices",
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w800,
+                                      color: const Color(0xFF991B1B),
+                                    ),
                                   ),
                                 ),
                               ],
@@ -644,11 +659,15 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
                         children: [
                           const Icon(Icons.wifi_rounded, size: 13, color: Color(0xFF94A3B8)),
                           const SizedBox(width: 4),
-                          Text(
-                            "IP: ${session.ip}",
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 11,
-                              color: const Color(0xFF94A3B8),
+                          Expanded(
+                            child: Text(
+                              "IP: ${session.ip}",
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 11,
+                                color: const Color(0xFF94A3B8),
+                              ),
                             ),
                           ),
                         ],
@@ -665,17 +684,22 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                isCurrentDevice
-                    ? "Logged in on ${_formatDateTime(session.createdAt)}"
-                    : "Last active: ${_formatRelativeTime(session.lastActive)}",
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 11,
-                  color: const Color(0xFF94A3B8),
-                  fontWeight: FontWeight.w500,
+              Expanded(
+                child: Text(
+                  isCurrentDevice
+                      ? "Logged in on ${_formatDateTime(session.createdAt)}"
+                      : "Last active: ${_formatRelativeTime(session.lastActive)}",
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11,
+                    color: const Color(0xFF94A3B8),
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
-              if (!isCurrentDevice)
+              if (!isCurrentDevice) ...[
+                const SizedBox(width: 8),
                 OutlinedButton(
                   onPressed: _isProcessing ? null : () => _confirmLogoutSpecificDevice(session),
                   style: OutlinedButton.styleFrom(
@@ -694,6 +718,7 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
                     ),
                   ),
                 ),
+              ],
             ],
           ),
         ],
